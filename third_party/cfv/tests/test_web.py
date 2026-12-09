@@ -647,28 +647,73 @@ def test_timeline_hours_person_strip_code_lane_and_self_filter(tmp_path):
                    payload={"sha": "sha2", "repo": "demo/app", "actor": "agent", "agent": "claude"})
 
         b_mail = Batch(conn, "gmail", life / "gmail/owner/messages.jsonl", "test")
-        p_self = b_mail.person("email", "owner@example.invalid", "owner@example.invalid")
-        p_other = b_mail.person("email", "friend@example.invalid", "friend@example.invalid")
+        p_self = b_mail.person("owner@example.invalid", "owner@example.invalid", "email")
+        p_other = b_mail.person("friend@example.invalid", "friend@example.invalid", "email")
+        p_bot = b_mail.person("noreply@bank.invalid", "Big Bank", "email")
+        p_oneway = b_mail.person("news@shop.invalid", "Shop News", "email")
         eid = b_mail.event("m1", "email", dt.datetime(2026, 12, 8, 11, 0, tzinfo=dt.timezone.utc),
                            title="Ping", body="Hi", payload={"account": "owner@example.invalid", "direction": "in"})
         b_mail.link_person(eid, p_self, "recipient")
         b_mail.link_person(eid, p_other, "sender")
+        eid_out = b_mail.event("m2", "email", dt.datetime(2026, 12, 8, 11, 30, tzinfo=dt.timezone.utc),
+                               title="Re: Ping", body="Sure", payload={"account": "owner@example.invalid", "direction": "out"})
+        b_mail.link_person(eid_out, p_self, "sender")
+        b_mail.link_person(eid_out, p_other, "recipient")
+        eid_bot = b_mail.event("m3", "email", dt.datetime(2026, 12, 8, 12, 0, tzinfo=dt.timezone.utc),
+                               title="Statement", body="...", payload={"account": "owner@example.invalid", "direction": "in"})
+        b_mail.link_person(eid_bot, p_bot, "sender")
+        eid_ow = b_mail.event("m4", "email", dt.datetime(2026, 12, 8, 12, 15, tzinfo=dt.timezone.utc),
+                              title="Promo", body="...", payload={"account": "owner@example.invalid", "direction": "in"})
+        b_mail.link_person(eid_ow, p_oneway, "sender")
+
+        b_notes = Batch(conn, "brain-notes", tmp_path / "vault", "test")
+        b_notes.event("n_dec", "brain_note", dt.datetime(2026, 12, 7, 9, tzinfo=dt.timezone.utc),
+                      title="Major architecture decision", body="Details",
+                      payload={"brain_ref": "note:n_dec", "note_path": "log/2026/dec", "note_kind": "decision",
+                               "topic": "bilun", "note_source": "manual"})
+        b_notes.event("n_meal", "brain_note", dt.datetime(2026, 12, 7, 12, tzinfo=dt.timezone.utc),
+                      title="Dec 7 meal 1: Whey", body="25g protein",
+                      payload={"brain_ref": "note:n_meal", "note_path": "log/2026/meal", "note_kind": "event",
+                               "topic": "fitness", "note_source": "manual"})
+
+        b_ms = Batch(conn, "brain-milestones", tmp_path / "vault/notes/milestones.yaml", "test")
+        ms_id = b_ms.event("milestone:2026-10-24:win", "milestone", dt.datetime(2026, 10, 24, 0, tzinfo=dt.timezone.utc),
+                           title="Hackathon 1st", body="Won first",
+                           payload={"category": "win", "milestone": True, "note_ref": "note:log/2026/dec"})
+        b_ms.event("era:demo", "era", dt.datetime(2026, 5, 1, 0, tzinfo=dt.timezone.utc),
+                   title="Demo Era", body="Main build",
+                   payload={"era_id": "demo", "category": "work", "end_date": "2026-12-09"})
 
     store = Store(path, Decisions(tmp_path / "d.sqlite"), life_dir=life)
     meta = store.meta()
-    assert meta["lanes"]["code"] == 2 and meta["lanes"]["email"] == 1
+    assert meta["lanes"]["code"] == 2 and meta["lanes"]["email"] == 4
 
     dens = store.density("2026-12-07", "2026-12-09")
-    assert dens["buckets"][0]["code"] == 2 and dens["buckets"][0]["email"] == 1
+    by_d = {b["d"]: b for b in dens["buckets"]}
+    assert by_d["2026-12-08"]["code"] == 2 and by_d["2026-12-08"]["email"] == 4
 
-    # Self (me.txt) hidden from person nodes; email-only friend label shortened before '@'
+    # Self (me.txt), noreply bot, and 1-way inbound-only sender all hidden; 2-way human friend shown
     win = store.window("2026-12-01", "2026-12-10")
     people_nodes = [n for n in win["nodes"] if n["type"] == "person"]
     assert [n["label"] for n in people_nodes] == ["friend"]
 
+    # Macro zoom (>90d): only Tier 1 milestones & eras (meal logs & Tier-2 decisions hidden)
+    win_year = store.window("2026-01-01", "2026-12-10")
+    assert [e["title"] for e in win_year["eras"]] == ["Demo Era"]
+    assert [m["title"] for m in win_year["milestones"]] == ["Hackathon 1st"]
+
+    # Meso/micro zoom (<=90d): includes manual decision, still excludes meal logs
+    ms_titles = [m["title"] for m in win["milestones"]]
+    assert "Major architecture decision" in ms_titles
+    assert "Dec 7 meal 1: Whey" not in ms_titles
+
+    # Milestone detail resolves linked brain_note
+    ev = store.calendar_event(ms_id)
+    assert ev is not None and ev["category"] == "win" and ev["linked_title"] == "Major architecture decision"
+
     friend_cid = int(people_nodes[0]["id"].split(":")[1])
     strip = store.person_strip(friend_cid, "2026-12-01", "2026-12-10")
-    assert strip is not None and strip["buckets"] == [{"d": "2026-12-08", "total": 1, "email": 1}]
+    assert strip is not None and strip["buckets"] == [{"d": "2026-12-08", "total": 2, "email": 2}]
 
     hrs = store.hours("2026-12-07", "2026-12-09")
     code_blocks = [b for b in hrs["blocks"] if b["lane"] == "code"]

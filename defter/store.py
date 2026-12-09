@@ -234,12 +234,118 @@ def ingest_notes(conn, vault: Path):
             external_id, ref = f"path:{rel}", f"note:{quote(rel, safe='/')}"
         body, _ = redact(body)
         refs = re.findall(r"(?<!\w)(?:session|note|event):[A-Za-z0-9_.:%/@+-]+", body)
+        note_kind = yaml_scalar(meta["kind"]).strip().lower() if meta.get("kind") else None
+        topic = yaml_scalar(meta["topic"]).strip().lower() if meta.get("topic") else None
+        note_source = yaml_scalar(meta["source"]).strip().lower() if meta.get("source") else None
+        is_milestone = yaml_scalar(meta.get("milestone", "")).strip().lower() in ("true", "1", "yes")
+        payload = {
+            "brain_ref": ref, "evidence_refs": refs, "date_basis": basis, "note_path": rel,
+            "source_file": str(path.resolve()),
+            **({"note_kind": note_kind} if note_kind else {}),
+            **({"topic": topic} if topic else {}),
+            **({"note_source": note_source} if note_source else {}),
+            **({"milestone": True} if is_milestone else {}),
+            **({"committed_utc": changes.utc(committed)} if committed else {}),
+        }
         batch.event(
             external_id, "brain_note", dt.datetime.combine(day, dt.time(), dt.timezone.utc),
             title=redact(note_title(meta, body, path))[0], body=body, day=day.isoformat(), time_quality="day",
-            payload={"brain_ref": ref, "evidence_refs": refs, "date_basis": basis, "note_path": rel,
-                     "source_file": str(path.resolve()),
-                     **({"committed_utc": changes.utc(committed)} if committed else {})},
+            payload=payload,
+        )
+
+
+def parse_milestones_yaml(text: str) -> dict[str, list[dict]]:
+    """Minimal stdlib parser for optional notes/milestones.yaml (top-level `eras:` and `milestones:` lists)."""
+    sections: dict[str, list[dict]] = {"eras": [], "milestones": []}
+    section: str | None = None
+    current: dict | None = None
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw.startswith((" ", "\t")) and stripped.endswith(":"):
+            name = stripped[:-1].strip()
+            section = name if name in sections else None
+            current = None
+            continue
+        if section is None:
+            continue
+        if stripped.startswith("- "):
+            current = {}
+            sections[section].append(current)
+            rest = stripped[2:].strip()
+            if ":" in rest:
+                k, _, v = rest.partition(":")
+                current[k.strip()] = yaml_scalar(v.strip())
+        elif current is not None and ":" in stripped:
+            k, _, v = stripped.partition(":")
+            current[k.strip()] = yaml_scalar(v.strip())
+    return sections
+
+
+def ingest_milestones(conn, vault: Path):
+    """Ingest optional vault/notes/milestones.yaml into kind='milestone' and kind='era' events."""
+    path = vault / "notes" / "milestones.yaml"
+    if not path.is_file():
+        return
+    parsed = parse_milestones_yaml(path.read_text(encoding="utf-8", errors="replace"))
+    batch = source(conn, "brain-milestones", path, "brain-milestones@1")
+    redact = module()["load_redactor"](vault)
+    seen_ids: set[str] = set()
+
+    for idx, item in enumerate(parsed["milestones"]):
+        raw_date = str(item.get("date") or "").strip()[:10]
+        title = str(item.get("title") or "").strip()
+        if not raw_date or not title:
+            continue
+        try:
+            day = date.fromisoformat(raw_date)
+        except ValueError:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:36] or str(idx)
+        ext_id = f"milestone:{day.isoformat()}:{slug}"
+        if ext_id in seen_ids:
+            ext_id = f"{ext_id}-{idx}"
+        seen_ids.add(ext_id)
+        summary = str(item.get("summary") or "").strip()
+        category = str(item.get("category") or "personal").strip().lower()
+        note_ref = str(item.get("note_ref") or "").strip() or None
+        batch.event(
+            ext_id, "milestone", dt.datetime.combine(day, dt.time(), dt.timezone.utc),
+            title=redact(title)[0], body=redact(summary)[0] if summary else None,
+            day=day.isoformat(), time_quality="day",
+            payload={"category": category, "milestone": True, **({"note_ref": note_ref} if note_ref else {})},
+        )
+
+    for idx, item in enumerate(parsed["eras"]):
+        raw_start = str(item.get("start") or "").strip()[:10]
+        raw_end = str(item.get("end") or "").strip()[:10]
+        title = str(item.get("title") or "").strip()
+        if not raw_start or not title:
+            continue
+        try:
+            start_day = date.fromisoformat(raw_start)
+            end_day = date.fromisoformat(raw_end) if raw_end else None
+        except ValueError:
+            continue
+        era_id = str(item.get("id") or re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or idx)
+        ext_id = f"era:{era_id}"
+        if ext_id in seen_ids:
+            ext_id = f"{ext_id}-{idx}"
+        seen_ids.add(ext_id)
+        summary = str(item.get("summary") or "").strip()
+        category = str(item.get("category") or "work").strip().lower()
+        note_ref = str(item.get("note_ref") or "").strip() or None
+        end_dt = dt.datetime.combine(end_day, dt.time(23, 59), dt.timezone.utc) if end_day else None
+        batch.event(
+            ext_id, "era", dt.datetime.combine(start_day, dt.time(), dt.timezone.utc),
+            end=end_dt, title=redact(title)[0], body=redact(summary)[0] if summary else None,
+            day=start_day.isoformat(), time_quality="day",
+            payload={
+                "era_id": era_id, "category": category,
+                "end_date": end_day.isoformat() if end_day else None,
+                **({"note_ref": note_ref} if note_ref else {}),
+            },
         )
 
 
@@ -291,6 +397,7 @@ def refresh(path: Path, vault: Path, calendars=(), sessions: Path | None = None,
                     if life is not None:
                         ingest_life(conn, life.resolve())
                     ingest_notes(conn, vault)
+                    ingest_milestones(conn, vault)
                     conn.execute("INSERT OR REPLACE INTO meta VALUES ('brain_mode', 'private')")
                     conn.execute("DELETE FROM brain_reference")
                     conn.row_factory = sqlite3.Row

@@ -11,6 +11,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 from bisect import bisect_left, bisect_right
@@ -30,6 +31,34 @@ EVENT_BODY_LIMIT = 12000  # panelde gösterilen en çok karakter; sohbetler yüz
 # kişinin o dönemdeki ağırlığı: bir ortak etkinlik ≈ 15 mesaj
 WEIGHT = {"whatsapp": 1, "email": 2, "photo": 4, "video": 4, "note": 3, "calendar": 15}
 MAX = {"person": 45, "calendar": 45, "photos": 45, "note": 20, "chat": 12, "convo": 20}
+BOT_EMAIL_RE = re.compile(
+    r"^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|noreply|notifications?|alerts?|mailer-daemon|postmaster|"
+    r"bounces?|newsletter|news|marketing|promo|updates?|billing|invoices?|receipts?|support|help|info|"
+    r"hello|team|admin|security|accounts?|services?|feedback|welcome|digest|auto|system|robot|bot)[+._@-]",
+    re.I,
+)
+MEAL_TITLE_RE = re.compile(r"\bmeal\s*\d+\b|\böğün\s*\d+\b", re.I)
+PR_NOISE_RE = re.compile(r"\bPR[’']?s?\s*#\d+|\b#\d{2,}\b|\bsquash merged\b|\bCI watcher\b|\bCI queue\b", re.I)
+
+
+def _is_bot_email(addr: str) -> bool:
+    s = (addr or "").strip().lower()
+    if "@" not in s:
+        return False
+    return bool(BOT_EMAIL_RE.match(s))
+
+
+def _topic_category(topic: str | None) -> str:
+    t = (topic or "").lower()
+    if any(k in t for k in ("hackathon", "talp", "acuhit")):
+        return "win"
+    if any(k in t for k in ("bilun", "ilay", "bist", "career", "work")):
+        return "work"
+    if any(k in t for k in ("health", "fitness")):
+        return "health"
+    if any(k in t for k in ("defter", "second-brain", "infra", "tooling")):
+        return "infra"
+    return "personal"
 
 
 def _read_self_identities(life_dir: Path | None) -> tuple[set[str], set[str]]:
@@ -132,6 +161,37 @@ class Model:
                                 or (al.norm and al.norm in self_norms)):
                             self.self_cids.add(cid)
                             break
+
+        # Gerçek insanlar: WhatsApp/Rehber/Foto/Takvim kişileri VEYA kullanıcının en az 1 giden mail attığı
+        # (ve otomatik/noreply olmayan) e-posta adresleri. Tek yönlü bülten/banka/SaaS botları elenir.
+        out_email_pids = {
+            r[0] for r in conn.execute(
+                "SELECT DISTINCT ep.person_id FROM event_person ep JOIN event e ON e.id = ep.event_id "
+                "WHERE e.kind = 'email' AND json_extract(e.payload, '$.direction') = 'out'"
+            )
+        }
+        cal_pids = {
+            r[0] for r in conn.execute(
+                "SELECT DISTINCT ep.person_id FROM event_person ep JOIN event e ON e.id = ep.event_id "
+                "WHERE e.kind = 'calendar'"
+            )
+        }
+        self.human_cids: set[int] = set()
+        for cid, keys in self.members.items():
+            if cid in self.self_cids:
+                continue
+            if self.synthetic:
+                self.human_cids.add(cid)
+                continue
+            has_non_email = any(k[0] not in ("email", "gmail") for k in keys)
+            pids = {self.aliases[k].person_id for k in keys}
+            if has_non_email or (pids & cal_pids):
+                self.human_cids.add(cid)
+                continue
+            if pids & out_email_pids:
+                non_bot_email = any(k[0] in ("email", "gmail") and not _is_bot_email(k[1]) for k in keys)
+                if non_bot_email:
+                    self.human_cids.add(cid)
 
         # kişi × gün × tür sayımı (tek tarama)
         self.pday: dict[int, list[tuple[str, str, int]]] = defaultdict(list)
@@ -351,10 +411,10 @@ class Store:
         step = step_for(span)
         nodes, links = [], []
 
-        # -- kişiler
+        # -- kişiler (yalnız gerçek insanlar: WhatsApp/Rehber/Foto/Takvim + 2 yönlü e-posta)
         scored = []
         for cid in m.pday:
-            if cid in m.self_cids:
+            if cid in m.self_cids or cid not in m.human_cids:
                 continue
             rows = m.person_rows(cid, d0, d1)
             if not rows:
@@ -378,6 +438,8 @@ class Store:
                           "counts": dict(counts)})
 
         with self.conn() as c:
+            eras = self._eras(c, m, d0, d1)
+            milestones = self._milestones(c, d0, d1, span)
             # -- takvim olayları (önem: süre + foto + katılımcı)
             cal = c.execute("""
                 SELECT e.id, e.title, e.start_utc, e.end_utc, e.local_date, e.time_quality,
@@ -473,7 +535,155 @@ class Store:
                 if cid in shown:
                     links.append({"s": f"p:{cid}", "t": nid, "k": "member", "n": k})
 
-        return {"from": d0, "to": d1, "step": step, "nodes": nodes, "links": links}
+        return {"from": d0, "to": d1, "step": step, "nodes": nodes, "links": links,
+                "eras": eras, "milestones": milestones}
+
+    def _eras(self, c: sqlite3.Connection, m: Model, d0: str, d1: str) -> list[dict]:
+        """Zone 1 horizontal chapters: curated vault eras + auto-derived major repo spans."""
+        today = m.days[-1] if m.days else dt.date.today().isoformat()
+        eras: list[dict] = []
+        covered_slugs: set[str] = set()
+        for r in c.execute(
+                "SELECT id, title, body, local_date, payload FROM event WHERE kind = 'era' ORDER BY local_date ASC"):
+            payload = json.loads(r["payload"] or "{}")
+            start = r["local_date"]
+            end = payload.get("end_date") or today
+            ongoing = not bool(payload.get("end_date"))
+            slug = re.sub(r"[^a-z0-9]+", "", (payload.get("era_id") or r["title"] or "").lower())
+            if slug:
+                covered_slugs.add(slug)
+            title_slug = re.sub(r"[^a-z0-9]+", "", (r["title"] or "").lower())
+            if title_slug:
+                covered_slugs.add(title_slug)
+            if end < d0 or start > d1:
+                continue
+            eras.append({
+                "id": f"era:{r['id']}", "eid": r["id"], "title": r["title"],
+                "start": start, "end": end, "ongoing": ongoing,
+                "category": payload.get("category") or "work", "source": "curated",
+                "summary": r["body"] or "", "note_ref": payload.get("note_ref"),
+            })
+
+        # Auto-derive major repo eras (≥20 commits) if not already covered by a curated era
+        for r in c.execute(
+                """SELECT json_extract(payload, '$.repo') AS repo, COUNT(*) AS n,
+                          MIN(local_date) AS first_day, MAX(local_date) AS last_day
+                   FROM event WHERE kind = 'commit'
+                   GROUP BY repo HAVING n >= 20 ORDER BY first_day ASC"""):
+            repo = str(r["repo"] or "")
+            short = repo.split("/")[-1]
+            slug = re.sub(r"[^a-z0-9]+", "", short.lower())
+            if not slug or any(slug in cs or cs in slug for cs in covered_slugs):
+                continue
+            start, end = r["first_day"], r["last_day"]
+            if end < d0 or start > d1:
+                continue
+            eras.append({
+                "id": f"repo:{short}", "eid": None, "title": short,
+                "start": start, "end": end, "ongoing": False,
+                "category": _topic_category(short), "source": "repo",
+                "commits": int(r["n"]), "summary": f"{repo} ({r['n']} commit)", "note_ref": None,
+            })
+        eras.sort(key=lambda e: (e["start"], e["end"]))
+        return eras
+
+    def _milestones(self, c: sqlite3.Connection, d0: str, d1: str, span_days: int) -> list[dict]:
+        """Zone 2 zoom-aware life events: Tier 1 milestones always; Tier 2 decisions/events ≤90d; Tier 3 ≤14d."""
+        out: list[dict] = []
+        seen_keys: set[tuple[str, str]] = set()
+
+        # Tier 1: curated milestones + notes marked milestone=true
+        for r in c.execute(
+                """SELECT id, kind, title, body, local_date, payload FROM event
+                   WHERE (kind = 'milestone' OR (kind = 'brain_note' AND json_extract(payload, '$.milestone') = 1))
+                     AND local_date BETWEEN ? AND ?
+                   ORDER BY local_date ASC, id ASC""",
+                (d0, d1)):
+            payload = json.loads(r["payload"] or "{}")
+            title = (r["title"] or "").strip()
+            if not title:
+                continue
+            seen_keys.add((r["local_date"], title.lower()[:32]))
+            out.append({
+                "id": f"ms:{r['id']}", "eid": r["id"], "t": r["local_date"],
+                "title": title, "category": payload.get("category") or _topic_category(payload.get("topic")),
+                "tier": 1, "kind": "milestone" if r["kind"] == "milestone" else "note",
+                "summary": (r["body"] or "")[:240], "note_ref": payload.get("note_ref") or payload.get("brain_ref"),
+            })
+
+        # Fallback if vault has no curated milestones: repo launch dates (≥20 commits)
+        if not out:
+            for r in c.execute(
+                    """SELECT json_extract(payload, '$.repo') AS repo, COUNT(*) AS n, MIN(local_date) AS first_day
+                       FROM event WHERE kind = 'commit' GROUP BY repo HAVING n >= 20 ORDER BY first_day ASC"""):
+                day = r["first_day"]
+                if d0 <= day <= d1:
+                    short = str(r["repo"] or "git").split("/")[-1]
+                    out.append({
+                        "id": f"ms-repo:{short}", "eid": None, "t": day,
+                        "title": f"{short} başlangıç", "category": _topic_category(short),
+                        "tier": 1, "kind": "repo", "summary": f"{r['repo']} ({r['n']} commit)", "note_ref": None,
+                    })
+
+        # Tier 2 (≤90 days) & Tier 3 (≤14 days): decisions & non-micro events from brain_note logs
+        if span_days <= 90:
+            rows = c.execute(
+                """SELECT id, title, body, local_date, payload FROM event
+                   WHERE kind = 'brain_note'
+                     AND json_extract(payload, '$.note_kind') IN ('decision', 'event')
+                     AND local_date BETWEEN ? AND ?
+                   ORDER BY local_date ASC, id ASC""",
+                (d0, d1),
+            ).fetchall()
+            ranked: list[tuple[int, str, sqlite3.Row, dict]] = []
+            for r in rows:
+                payload = json.loads(r["payload"] or "{}")
+                title = (r["title"] or "").strip()
+                topic = (payload.get("topic") or "").lower()
+                if not title or MEAL_TITLE_RE.search(title):
+                    continue
+                if span_days > 14 and topic == "fitness":
+                    continue
+                if span_days > 21 and PR_NOISE_RE.search(title):
+                    continue
+                if (r["local_date"], title.lower()[:32]) in seen_keys:
+                    continue
+                src = (payload.get("note_source") or "").lower()
+                nkind = payload.get("note_kind") or "event"
+                score = 0
+                if src == "manual":
+                    score += 30
+                elif src in ("codex", "claude-code", "opencode"):
+                    score += 15
+                if nkind == "decision":
+                    score += 10
+                if topic in ("safa", "bilun", "defter", "talp-hackathon", "meta-hackathon"):
+                    score += 6
+                ranked.append((score, r["local_date"], r, payload))
+
+            ranked.sort(key=lambda x: (-x[0], x[1]))
+            per_day_cap = 2 if span_days <= 14 else 1
+            total_cap = 28 if span_days <= 14 else 18
+            per_day: dict[str, int] = defaultdict(int)
+            added = 0
+            for _, day, r, payload in ranked:
+                if added >= total_cap or per_day[day] >= per_day_cap:
+                    continue
+                per_day[day] += 1
+                added += 1
+                out.append({
+                    "id": f"ms:{r['id']}", "eid": r["id"], "t": day,
+                    "title": r["title"].strip(),
+                    "category": _topic_category(payload.get("topic")),
+                    "tier": 3 if span_days <= 14 else 2,
+                    "kind": payload.get("note_kind") or "event",
+                    "topic": payload.get("topic"),
+                    "summary": (r["body"] or "")[:240],
+                    "note_ref": payload.get("brain_ref"),
+                })
+
+        out.sort(key=lambda x: (x["t"], x["tier"], x["id"]))
+        return out
 
     # ---------------------------------------------------------------- kişi
     def alias_view(self, m: Model, k: match.Key) -> dict:
@@ -546,7 +756,7 @@ class Store:
         m = self.model()
         with self.conn() as c:
             r = c.execute("SELECT id, title, body, start_utc, end_utc, local_date, time_quality, kind, payload FROM event "
-                          "WHERE id = ? AND kind IN ('calendar','note','brain_note','brain_conversation','brain_session')",
+                          "WHERE id = ? AND kind IN ('calendar','note','brain_note','brain_conversation','brain_session','milestone','era')",
                           (eid,)).fetchone()
             if not r:
                 return None
@@ -556,14 +766,42 @@ class Store:
                 "SELECT m.id, p.local_date d, p.kind FROM event_link l JOIN event p ON p.id = l.a "
                 "JOIN media m ON m.event_id = p.id WHERE l.b = ? AND l.kind = 'photo_at' AND m.role = 'original' "
                 "ORDER BY p.start_utc LIMIT 120", (eid,))]
+            payload = json.loads(r["payload"] or "{}")
+            linked_id = None
+            linked_title = None
+            note_ref = payload.get("note_ref")
+            if note_ref and r["kind"] in ("milestone", "era"):
+                lr = None
+                try:
+                    lr = c.execute(
+                        "SELECT e.id, e.title FROM brain_reference br JOIN event e ON e.id = br.event_id WHERE br.ref = ?",
+                        (note_ref,),
+                    ).fetchone()
+                except sqlite3.Error:
+                    lr = None
+                if not lr and note_ref.startswith("note:"):
+                    np = note_ref[len("note:"):]
+                    lr = c.execute(
+                        "SELECT id, title FROM event WHERE kind = 'brain_note' AND json_extract(payload, '$.note_path') = ? LIMIT 1",
+                        (np,),
+                    ).fetchone()
+                if lr:
+                    linked_id, linked_title = int(lr["id"]), lr["title"]
         out = {**dict(r), "people": [{"id": p, "name": m.name[p]} for p in ppl if p in m.name], "photos": photos}
-        payload = json.loads(out.pop("payload") or "{}")
+        out.pop("payload", None)
         body = out["body"] or ""
         out["body_chars"] = len(body)
         if len(body) > EVENT_BODY_LIMIT:
             out["body"] = body[:EVENT_BODY_LIMIT]
         # Defter başvurusu (ör. "note:topics/bilun"): ajanlar `read` ile tam metni bu adla açar
-        out["ref"] = payload.get("brain_ref") or (f"note:{payload['note_path']}" if payload.get("note_path") else None)
+        out["ref"] = note_ref or payload.get("brain_ref") or (f"note:{payload['note_path']}" if payload.get("note_path") else None)
+        if payload.get("category"):
+            out["category"] = payload["category"]
+        if payload.get("end_date"):
+            out["end_date"] = payload["end_date"]
+        if linked_id is not None:
+            out["linked_event_id"] = linked_id
+            out["linked_title"] = linked_title
         return out
 
     def media_path(self, mid: int) -> tuple[str, str, str, str | None] | None:

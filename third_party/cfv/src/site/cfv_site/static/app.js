@@ -20,13 +20,17 @@ async function api(path, opt) {
 const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 const TYPES = {
-  person:   { label: 'Kişi',   color: '--person',   band: -1.0, r: [5, 18] },
-  chat:     { label: 'Grup',   color: '--chat',     band: -2.0, r: [6, 15] },
-  calendar: { label: 'Takvim', color: '--calendar', band: 1.0,  r: [4, 12] },
-  photos:   { label: 'Foto',   color: '--photos',   band: 1.9,  r: [5, 17] },
-  note:     { label: 'Not',    color: '--note',     band: 2.7,  r: [3, 7] },
-  convo:    { label: 'Sohbet', color: '--convo',    band: -2.5, r: [3, 8] },  // Defter'in sohbet arşivi
+  era:       { label: 'Dönem',  color: '--era',       band: 0,    r: [0, 0] },
+  milestone: { label: 'Olay',   color: '--milestone', band: 0,    r: [0, 0] },
+  person:    { label: 'Kişi',   color: '--person',    band: 0.85, r: [5, 16] },
+  chat:      { label: 'Grup',   color: '--chat',      band: 1.35, r: [6, 14] },
+  calendar:  { label: 'Takvim', color: '--calendar',  band: 1.55, r: [4, 11] },
+  photos:    { label: 'Foto',   color: '--photos',    band: 1.95, r: [5, 15] },
+  convo:     { label: 'Sohbet', color: '--convo',     band: 2.25, r: [3, 7] },
+  note:      { label: 'Not',    color: '--note',      band: 2.55, r: [3, 6] },
 };
+const CAT_LABEL = { win: 'Başarı', work: 'İş / Proje', personal: 'Kişisel', health: 'Sağlık', infra: 'Altyapı' };
+const CAT_COLOR = { win: 'catWin', work: 'catWork', personal: 'catPersonal', health: 'catHealth', infra: 'catInfra' };
 const SRC = { contacts: 'Rehber', whatsapp: 'WhatsApp', 'iphone-photos': 'Fotoğraflar', email: 'E-posta' };
 const KIND_TOT = { whatsapp: 'mesaj', photo: 'foto', video: 'video', calendar: 'etkinlik', note: 'not', convo: 'sohbet', email: 'e-posta', commit: 'commit' };
 const LANES = [
@@ -47,14 +51,15 @@ const totalsText = t => Object.entries(t || {}).filter(([, n]) => n).sort((a, b)
 const S = {
   meta: null, t0: 0, t1: 1, W: 0, H: 0, dpr: 1,
   nodes: new Map(), links: [], density: { step: 'day', buckets: [] }, hours: null,
+  eras: [], milestones: [], eraHits: [], msHits: [], hoverEra: null, hoverMs: null,
   pinned: [], cursor: null, hourHits: [],
   hidden: new Set(), hover: null, selected: null, seq: 0, colors: {}, thumbs: new Map(),
 };
 const cv = $('#cv'), ctx = cv.getContext('2d');
-const axisY = () => Math.round(S.H * 0.5);
+const axisY = () => Math.round(S.H * 0.56);
 const xOf = t => (t - S.t0) / (S.t1 - S.t0) * S.W;
 const tOf = x => S.t0 + x / S.W * (S.t1 - S.t0);
-const bandGap = () => Math.max(46, S.H * 0.13);
+const bandGap = () => Math.max(38, S.H * 0.105);
 
 function activeLanes() {
   const totals = S.meta?.lanes || {};
@@ -174,7 +179,9 @@ function radius(d, maxW) {
 }
 
 function mergeData(w) {
-  const ay = axisY(), g = bandGap();
+  const ay = axisY(), g = bandGap(), sm = stripMetrics();
+  S.eras = w.eras || [];
+  S.milestones = w.milestones || [];
   const maxW = {};
   for (const n of w.nodes) maxW[n.type] = Math.max(maxW[n.type] || 0, n.w);
   const next = new Map();
@@ -183,9 +190,10 @@ function mergeData(w) {
     let d = S.nodes.get(n.id);
     const tt = toT(n.type === 'photos' ? n.tmid : n.t);
     if (!d) {
-      d = { x: xOf(tt) + (Math.random() - .5) * 20, y: ay + TYPES[n.type].band * g + (Math.random() - .5) * g * 0.8, vx: 0, vy: 0 };
+      const startY = Math.max(ay + sm.clearBot + 16, ay + TYPES[n.type].band * g + (Math.random() - .5) * g * 0.5);
+      d = { x: xOf(tt) + (Math.random() - .5) * 20, y: Math.min(S.H - 28, startY), vx: 0, vy: 0 };
     }
-    Object.assign(d, n, { tt, band: TYPES[n.type].band * (1 + 0.55 * jitter(n.id)) });
+    Object.assign(d, n, { tt, band: TYPES[n.type].band * (1 + 0.35 * jitter(n.id)) });
     d.r = radius(d, maxW[n.type]);
     next.set(n.id, d);
   }
@@ -278,6 +286,129 @@ function drawLanePill(label, y, laneH, col) {
   ctx.fillText(label, 18, y + laneH / 2 + 0.5);
 }
 
+function catCol(cat) {
+  return S.colors[CAT_COLOR[cat] || 'catWork'] || S.colors.accent;
+}
+
+function drawErasAndMilestones(sm) {
+  const { W } = S, C = S.colors;
+  S.eraHits = [];
+  S.msHits = [];
+
+  // ZONE 1: Dönem bantları (yatay bölümler, üstte)
+  let eraBottom = S.pinned.length ? 68 : 40;
+  if (!S.hidden.has('era') && S.eras.length) {
+    const eraH = 19, eraGap = 5, rowEnds = [];
+    const maxEraRows = Math.max(1, Math.min(4, Math.floor((sm.topY - eraBottom - 80) / (eraH + eraGap))));
+    for (const era of S.eras) {
+      const raw0 = xOf(toT(era.start) - DAY / 2);
+      const raw1 = xOf(toT(era.end) + DAY / 2);
+      if (raw1 < 4 || raw0 > W - 4) continue;
+      const x0 = Math.max(10, raw0), x1 = Math.min(W - 10, Math.max(raw0 + 28, raw1));
+      const bw = x1 - x0;
+      if (bw < 12) continue;
+      let row = rowEnds.findIndex(endX => endX + 8 <= x0);
+      if (row === -1) {
+        if (rowEnds.length >= maxEraRows) continue;
+        row = rowEnds.length;
+        rowEnds.push(x1);
+      } else {
+        rowEnds[row] = x1;
+      }
+      const y = eraBottom + row * (eraH + eraGap);
+      const col = catCol(era.category);
+      const isHover = S.hoverEra === era;
+      ctx.fillStyle = hexA(col, isHover ? 0.28 : 0.14);
+      roundRect(x0, y, bw, eraH, 5);
+      ctx.fill();
+      ctx.strokeStyle = hexA(col, isHover ? 0.9 : 0.45);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = col;
+      roundRect(x0, y, 3, eraH, 2);
+      ctx.fill();
+      if (bw >= 36) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x0 + 6, y, bw - 10, eraH); ctx.clip();
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.fillStyle = C.text;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(era.title + (era.ongoing ? ' →' : ''), x0 + 8, y + eraH / 2 + 0.5);
+        ctx.restore();
+      }
+      S.eraHits.push({ x0, x1, y0: y, y1: y + eraH, era });
+    }
+    if (rowEnds.length) eraBottom += rowEnds.length * (eraH + eraGap) + 8;
+  }
+
+  // ZONE 2: Yaşam olayları & dönüm noktaları (tam tarih X'inde, çakışmasız kademeli satırlar)
+  if (!S.hidden.has('milestone') && S.milestones.length) {
+    const pillH = 22, rowGap = 6, pitch = pillH + rowGap;
+    const availH = sm.topY - eraBottom - 16;
+    const maxRows = Math.max(1, Math.min(6, Math.floor(availH / pitch)));
+    const bottomRowY = sm.topY - 14 - pillH;
+    const rows = Array.from({ length: maxRows }, () => []);
+    const placed = [];
+
+    // Önce Tier 1 (en önemli dönüm noktaları), sonra tarihe göre yerleştir
+    const ordered = [...S.milestones].sort((a, b) => (a.tier - b.tier) || a.t.localeCompare(b.t));
+    for (const ms of ordered) {
+      const anchorX = xOf(toT(ms.t));
+      if (anchorX < -20 || anchorX > W + 20) continue;
+      const tier1 = ms.tier === 1;
+      ctx.font = (tier1 ? '600 ' : '500 ') + '11.5px system-ui, sans-serif';
+      const maxChars = tier1 ? 30 : 26;
+      const label = ms.title.length > maxChars ? ms.title.slice(0, maxChars - 1) + '…' : ms.title;
+      const pw = Math.min(240, ctx.measureText(label).width + 24);
+      const px0 = Math.max(8, Math.min(W - pw - 8, anchorX - pw / 2));
+      const px1 = px0 + pw;
+
+      let chosen = -1;
+      for (let r = 0; r < maxRows; r++) {
+        if (!rows[r].some(([a, b]) => px0 < b + 6 && px1 + 6 > a)) {
+          chosen = r;
+          rows[r].push([px0, px1]);
+          break;
+        }
+      }
+      if (chosen === -1) continue;
+      const py = bottomRowY - chosen * pitch;
+      placed.push({ ms, anchorX, px0, px1, py, pw, pillH, label, tier1 });
+    }
+
+    // Önce dikey saplar (stems), üstüne hap etiketler (pills)
+    for (const p of placed) {
+      const col = catCol(p.ms.category);
+      const isHover = S.hoverMs === p.ms;
+      ctx.strokeStyle = hexA(col, isHover ? 0.95 : (p.tier1 ? 0.42 : 0.24));
+      ctx.lineWidth = isHover ? 1.6 : 1;
+      ctx.beginPath();
+      ctx.moveTo(p.anchorX + .5, p.py + p.pillH);
+      ctx.lineTo(p.anchorX + .5, sm.topY);
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(p.anchorX + .5, sm.topY, isHover ? 3 : 2, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const p of placed) {
+      const col = catCol(p.ms.category);
+      const isHover = S.hoverMs === p.ms;
+      ctx.fillStyle = isHover ? C.bg3 : 'rgba(31,32,38,0.92)';
+      roundRect(p.px0, p.py, p.pw, p.pillH, 6);
+      ctx.fill();
+      ctx.strokeStyle = hexA(col, isHover ? 1.0 : (p.tier1 ? 0.7 : 0.4));
+      ctx.lineWidth = isHover ? 1.4 : 1;
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(p.px0 + 9, p.py + p.pillH / 2, p.tier1 ? 3.2 : 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.font = (p.tier1 ? '600 ' : '500 ') + '11.5px system-ui, sans-serif';
+      ctx.fillStyle = isHover || p.tier1 ? C.text : C.muted;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(p.label, p.px0 + 17, p.py + p.pillH / 2 + 0.5);
+      S.msHits.push({ x0: p.px0, x1: p.px1, y0: p.py, y1: p.py + p.pillH, ms: p.ms });
+    }
+  }
+}
+
 function paint() {
   const { W, H } = S, C = S.colors, sm = stripMetrics();
   const spanDays = (S.t1 - S.t0) / DAY;
@@ -285,6 +416,8 @@ function paint() {
   S.hourHits = [];
   ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+
+  drawErasAndMilestones(sm);
 
   // çok şeritli ısı şeritleri (veya ≤3,2 günde saat blokları)
   const bs = S.density.buckets || [];
@@ -490,9 +623,11 @@ function resize() {
 
 function loadColors() {
   const C = S.colors;
-  for (const k of ['bg', 'line', 'line2', 'text', 'muted', 'accent', 'person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email', 'pin1', 'pin2', 'pin3']) {
+  for (const k of ['bg', 'bg2', 'bg3', 'line', 'line2', 'text', 'muted', 'accent', 'person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email', 'era', 'milestone', 'pin1', 'pin2', 'pin3']) {
     C[k] = css('--' + k);
   }
+  C.catWin = css('--cat-win'); C.catWork = css('--cat-work'); C.catPersonal = css('--cat-personal');
+  C.catHealth = css('--cat-health'); C.catInfra = css('--cat-infra');
   for (const k of ['person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email']) {
     C[k + 'A'] = hexA(C[k], k === 'chat' || k === 'photos' ? 0.32 : 0.55);
   }
@@ -520,6 +655,22 @@ function hitHour(x, y) {
   return null;
 }
 
+function hitMilestone(x, y) {
+  for (let i = S.msHits.length - 1; i >= 0; i--) {
+    const h = S.msHits[i];
+    if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) return h.ms;
+  }
+  return null;
+}
+
+function hitEra(x, y) {
+  for (let i = S.eraHits.length - 1; i >= 0; i--) {
+    const h = S.eraHits[i];
+    if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) return h.era;
+  }
+  return null;
+}
+
 const ptrs = new Map();
 let drag = null, pinch = null;
 cv.addEventListener('pointerdown', e => {
@@ -530,9 +681,11 @@ cv.addEventListener('pointerdown', e => {
     pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), t0: S.t0, t1: S.t1, cx: (a.x + b.x) / 2 };
     drag = null; return;
   }
-  const n = hit(e.offsetX, e.offsetY);
-  const hb = n ? null : hitHour(e.offsetX, e.offsetY);
-  drag = { node: n, hourBlock: hb, x: e.offsetX, y: e.offsetY, t0: S.t0, t1: S.t1, moved: false };
+  const ms = hitMilestone(e.offsetX, e.offsetY);
+  const era = ms ? null : hitEra(e.offsetX, e.offsetY);
+  const n = (ms || era) ? null : hit(e.offsetX, e.offsetY);
+  const hb = (ms || era || n) ? null : hitHour(e.offsetX, e.offsetY);
+  drag = { node: n, ms, era, hourBlock: hb, x: e.offsetX, y: e.offsetY, t0: S.t0, t1: S.t1, moved: false };
   if (n) { n.fx = n.x; n.fy = n.y; sim.alphaTarget(0.25).restart(); }
   cv.classList.add('dragging');
 });
@@ -555,18 +708,24 @@ cv.addEventListener('pointermove', e => {
     }
     return;
   }
-  const n = hit(e.offsetX, e.offsetY);
-  const hb = n ? null : hitHour(e.offsetX, e.offsetY);
+  const ms = hitMilestone(e.offsetX, e.offsetY);
+  const era = ms ? null : hitEra(e.offsetX, e.offsetY);
+  const n = (ms || era) ? null : hit(e.offsetX, e.offsetY);
+  const hb = (ms || era || n) ? null : hitHour(e.offsetX, e.offsetY);
   S.cursor = { x: e.offsetX, y: e.offsetY };
-  const changed = n !== S.hover;
-  S.hover = n;
-  cv.classList.toggle('hover', !!(n || (hb && hb.eid)));
-  if (n) {
+  const changed = n !== S.hover || ms !== S.hoverMs || era !== S.hoverEra;
+  S.hover = n; S.hoverMs = ms; S.hoverEra = era;
+  cv.classList.toggle('hover', !!(ms || era || n || (hb && hb.eid)));
+  if (ms) {
+    showMilestoneTip(ms, e.offsetX, e.offsetY);
+  } else if (era) {
+    showEraTip(era, e.offsetX, e.offsetY);
+  } else if (n) {
     showTip(n, e.offsetX, e.offsetY);
   } else {
     showCrosshairTip(e.offsetX, e.offsetY, hb);
   }
-  if (changed || !n) draw();
+  if (changed || (!n && !ms && !era)) draw();
 });
 const endPtr = e => {
   ptrs.delete(e.pointerId);
@@ -576,14 +735,18 @@ const endPtr = e => {
   const d = drag; drag = null;
   if (d.node) { d.node.fx = d.node.fy = null; sim.alphaTarget(0); }
   if (!d.moved && e.type === 'pointerup') {
-    if (d.node) select(d.node);
+    if (d.ms) openMilestone(d.ms);
+    else if (d.era) openEra(d.era);
+    else if (d.node) select(d.node);
     else if (d.hourBlock && d.hourBlock.eid) openEvent(d.hourBlock.eid, d.hourBlock.lane);
     else { S.selected = null; closePanel(); draw(); }
   }
 };
 cv.addEventListener('pointerup', endPtr);
 cv.addEventListener('pointercancel', endPtr);
-cv.addEventListener('pointerleave', () => { if (!drag) { S.hover = null; S.cursor = null; showTip(null); draw(); } });
+cv.addEventListener('pointerleave', () => {
+  if (!drag) { S.hover = null; S.hoverMs = null; S.hoverEra = null; S.cursor = null; showTip(null); draw(); }
+});
 cv.addEventListener('wheel', e => {
   e.preventDefault();
   if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {  // yatay kaydırma
@@ -595,6 +758,10 @@ cv.addEventListener('wheel', e => {
   setView(tc - (tc - S.t0) * f, tc + (S.t1 - tc) * f);
 }, { passive: false });
 cv.addEventListener('dblclick', e => {
+  const era = hitEra(e.offsetX, e.offsetY);
+  if (era) return zoomTo(era.start, era.end, 7);
+  const ms = hitMilestone(e.offsetX, e.offsetY);
+  if (ms) return zoomTo(ms.t, ms.t, 10);
   const n = hit(e.offsetX, e.offsetY);
   if (n && n.type === 'photos') return zoomTo(n.from, n.to, 2);
   if (n && n.t0) return zoomTo(n.t0, n.t1, 10);
@@ -621,6 +788,46 @@ function placeTip(x, y) {
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.min(x + 14, S.W - r.width - 8) + 'px';
   tip.style.top = Math.max(8, y - r.height - 10) + 'px';
+}
+
+function showMilestoneTip(ms, x, y) {
+  const cat = CAT_LABEL[ms.category] || 'Olay';
+  tip.innerHTML = `<b>${esc(ms.title)}</b>
+    <span class="muted">${esc(cat)} · ${fmtD(ms.t)}</span>
+    ${ms.summary ? `<div class="muted">${esc(ms.summary.slice(0, 140))}${ms.summary.length > 140 ? '…' : ''}</div>` : ''}`;
+  placeTip(x, y);
+}
+
+function showEraTip(era, x, y) {
+  const cat = CAT_LABEL[era.category] || 'Dönem';
+  const span = `${fmtD(era.start)} – ${era.ongoing ? 'devam ediyor' : fmtD(era.end)}`;
+  tip.innerHTML = `<b>${esc(era.title)}</b>
+    <span class="muted">${esc(cat)} · ${esc(span)}</span>
+    ${era.summary ? `<div class="muted">${esc(era.summary.slice(0, 140))}</div>` : ''}
+    <small class="muted">çift tık: bu döneme in</small>`;
+  placeTip(x, y);
+}
+
+function openMilestone(ms) {
+  if (ms.eid) return openEvent(ms.eid, ms.kind === 'milestone' ? 'milestone' : 'note');
+  openPanel(`<div class="kind">${esc(CAT_LABEL[ms.category] || 'Olay')}</div>
+    <h2>${esc(ms.title)}</h2>
+    <div class="muted">${fmtD(ms.t)}</div>
+    ${ms.summary ? `<h3>Özet</h3><div>${esc(ms.summary)}</div>` : ''}
+    <div class="row"><button class="link" data-zoom="1">Bu tarihe in</button></div>`);
+  $('.kind', pbody).style.color = catCol(ms.category);
+  pbody.querySelector('[data-zoom]')?.addEventListener('click', () => zoomTo(ms.t, ms.t, 10));
+}
+
+function openEra(era) {
+  if (era.eid) return openEvent(era.eid, 'era');
+  openPanel(`<div class="kind">${esc(CAT_LABEL[era.category] || 'Dönem')}</div>
+    <h2>${esc(era.title)}</h2>
+    <div class="muted">${fmtD(era.start)} – ${era.ongoing ? 'devam ediyor' : fmtD(era.end)}</div>
+    ${era.summary ? `<h3>Özet</h3><div>${esc(era.summary)}</div>` : ''}
+    <div class="row"><button class="link" data-zoom="1">Bu döneme in</button></div>`);
+  $('.kind', pbody).style.color = catCol(era.category);
+  pbody.querySelector('[data-zoom]')?.addEventListener('click', () => zoomTo(era.start, era.end, 7));
 }
 
 function showTip(d, x, y) {
@@ -902,16 +1109,29 @@ async function openEvent(id, kind) {
   const time = e.time_quality === 'day' ? 'tüm gün' :
     new Date(e.start_utc).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) +
     (e.end_utc ? '–' + new Date(e.end_utc).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '');
-  const KIND_NAME = { note: 'Not', convo: 'Sohbet', calendar: 'Takvim' };
-  openPanel(`<div class="kind">${KIND_NAME[kind] || 'Takvim'}</div><h2>${esc(e.title || '(adsız)')}</h2>
-    <div class="muted">${fmtD(e.local_date)} · ${esc(time)}</div>
+  const KIND_NAME = { note: 'Not', convo: 'Sohbet', calendar: 'Takvim', milestone: 'Dönüm noktası', era: 'Dönem' };
+  const dateLine = e.kind === 'era'
+    ? `${fmtD(e.local_date)} – ${e.end_date ? fmtD(e.end_date) : 'devam ediyor'}`
+    : `${fmtD(e.local_date)}${e.kind === 'milestone' ? '' : ' · ' + esc(time)}`;
+  openPanel(`<div class="kind">${esc(e.category ? (CAT_LABEL[e.category] || KIND_NAME[kind] || 'Olay') : (KIND_NAME[kind] || 'Takvim'))}</div>
+    <h2>${esc(e.title || '(adsız)')}</h2>
+    <div class="row"><span class="muted grow">${dateLine}</span>
+      <button class="link" data-zoom-ev="1">${e.kind === 'era' ? 'Bu döneme in' : 'Bu tarihe in'}</button></div>
     ${e.ref ? `<div class="muted">Defter: <code>${esc(e.ref)}</code></div>` : ''}
+    ${e.linked_event_id ? `<div class="row"><button type="button" data-open-linked="${e.linked_event_id}">İlgili notu aç: ${esc((e.linked_title || e.ref || 'Not').slice(0, 40))} →</button></div>` : ''}
     ${e.body ? `<h3>İçerik</h3><div>${esc(e.body).replace(/\n/g, '<br>')}</div>` : ''}
     ${e.body_chars > (e.body || '').length ? `<div class="muted">… ilk ${e.body.length.toLocaleString('tr-TR')} karakter; toplam ${e.body_chars.toLocaleString('tr-TR')}. Tamamı için Defter'de <code>read</code>.</div>` : ''}
-    <h3>Kişiler</h3>${e.people.length ? `<div class="people">${e.people.map(p => `<button data-person="${p.id}">${esc(p.name)}</button>`).join('')}</div>` : '<div class="empty">Yok.</div>'}
-    ${kind === 'note' || kind === 'convo' ? '' : `<h3>Bu sırada çekilen fotolar (${e.photos.length})</h3>${photoGrid(e.photos)}`}`);
-  $('.kind', pbody).style.color = S.colors[kind === 'note' ? 'note' : kind === 'convo' ? 'convo' : 'calendar'];
+    ${e.kind === 'milestone' || e.kind === 'era' ? '' : `<h3>Kişiler</h3>${e.people.length ? `<div class="people">${e.people.map(p => `<button data-person="${p.id}">${esc(p.name)}</button>`).join('')}</div>` : '<div class="empty">Yok.</div>'}`}
+    ${kind === 'note' || kind === 'convo' || kind === 'milestone' || kind === 'era' ? '' : `<h3>Bu sırada çekilen fotolar (${e.photos.length})</h3>${photoGrid(e.photos)}`}`);
+  $('.kind', pbody).style.color = e.category ? catCol(e.category) : S.colors[kind === 'note' ? 'note' : kind === 'convo' ? 'convo' : 'calendar'];
   wirePanel(null);
+  pbody.querySelector('[data-zoom-ev]')?.addEventListener('click', () => {
+    if (e.kind === 'era') zoomTo(e.local_date, e.end_date || toD(Date.now()), 7);
+    else zoomTo(e.local_date, e.local_date, 10);
+  });
+  pbody.querySelector('[data-open-linked]')?.addEventListener('click', ev => {
+    openEvent(+ev.currentTarget.dataset.openLinked, 'note');
+  });
 }
 
 async function openPhotos(d) {
@@ -1066,7 +1286,7 @@ function buildFilters() {
     const k = b.dataset.type;
     if (S.hidden.has(k)) S.hidden.delete(k); else S.hidden.add(k);
     b.classList.toggle('on', !S.hidden.has(k));
-    fetchWindow();
+    if (k === 'era' || k === 'milestone') draw(); else fetchWindow();
   };
 }
 
