@@ -26,6 +26,10 @@ tab opens. Dated totals from earlier journals use the meal breakdown in the adja
 `macros-history-meals.csv`. A tracked day closes at midnight in Europe/Istanbul or
 when its last meal is explicitly marked closed. The synthetic demo serves an empty ledger.
 
+Open **Bağlantılar** at `http://localhost:3050/#connections` for a live overview of
+every connected source (email accounts, WhatsApp, second-brain notes, AI archives,
+semantic vector coverage, macros, calendar, contacts, and photos).
+
 ## Run the demo
 
 Use Python 3.12+, SQLite 3.43+ with FTS5, and uv. From the repository root:

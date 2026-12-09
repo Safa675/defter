@@ -690,16 +690,39 @@ $('#mx').addEventListener('click', async e => {
   }
 });
 
-// ------------------------------------------------------------------ üst çubuk
+// ------------------------------------------------------------------ kenar çubuğu & sekmeler
+const TAB_TITLES = {
+  tl: 'Zaman çizgisi', records: 'Kayıt ara', mail: 'E-posta',
+  macros: 'Makrolar', connections: 'Bağlantılar', mx: 'Eşleşmeler',
+};
+const HASH_TABS = new Set(['#records', '#mail', '#macros', '#connections', '#mx']);
+
+function setMenuOpen(open) {
+  const sb = $('#sidebar');
+  const bd = $('#sidebar-backdrop');
+  const btn = $('#menu-toggle');
+  if (!sb) return;
+  sb.classList.toggle('open', open);
+  if (bd) bd.hidden = !open;
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+if ($('#menu-toggle')) $('#menu-toggle').addEventListener('click', () => setMenuOpen(!$('#sidebar').classList.contains('open')));
+if ($('#menu-close')) $('#menu-close').addEventListener('click', () => setMenuOpen(false));
+if ($('#sidebar-backdrop')) $('#sidebar-backdrop').addEventListener('click', () => setMenuOpen(false));
+
 function setTab(tab) {
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === tab);
-  $('#tl').hidden = tab !== 'tl'; $('#mx').hidden = tab !== 'mx';
+  $('#tl').hidden = tab !== 'tl';
+  $('#mx').hidden = tab !== 'mx';
   $('#records').hidden = tab !== 'records';
   $('#mail').hidden = tab !== 'mail';
   $('#macros').hidden = tab !== 'macros';
-  const dataTab = tab === 'records' || tab === 'mail' || tab === 'macros';
-  $('.top').classList.toggle('records-active', dataTab);
-  $('main').classList.toggle('records-active', dataTab);
+  $('#connections').hidden = tab !== 'connections';
+  $('#sidebar')?.classList.toggle('tl-active', tab === 'tl');
+  const mobTitle = $('#mob-title');
+  if (mobTitle) mobTitle.textContent = TAB_TITLES[tab] || 'Defter';
+  setMenuOpen(false);
   if (tab === 'records') {
     history.replaceState(null, '', '#records');
     $('#record-form input[type="search"]').focus();
@@ -709,7 +732,12 @@ function setTab(tab) {
   } else if (tab === 'macros') {
     history.replaceState(null, '', '#macros');
     loadMacros();
-  } else if (['#records', '#mail', '#macros'].includes(location.hash)) {
+  } else if (tab === 'connections') {
+    history.replaceState(null, '', '#connections');
+    loadConnections();
+  } else if (tab === 'mx') {
+    history.replaceState(null, '', '#mx');
+  } else if (HASH_TABS.has(location.hash)) {
     history.replaceState(null, '', S.meta?.first ? `#${toD(S.t0)}..${toD(S.t1)}` : location.pathname);
   }
   closePanel(); S.selected = null;
@@ -717,7 +745,7 @@ function setTab(tab) {
 }
 for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => setTab(b.dataset.tab);
 window.addEventListener('hashchange', () => {
-  if (['#records', '#mail', '#macros'].includes(location.hash)) setTab(location.hash.slice(1));
+  if (HASH_TABS.has(location.hash)) setTab(location.hash.slice(1));
 });
 
 function buildFilters() {
@@ -791,5 +819,18 @@ document.addEventListener('DOMContentLoaded', async function init() {
   } else {
     $('#span').textContent = 'Veri yok.';
   }
-  if (['#records', '#mail', '#macros'].includes(hash)) setTab(hash.slice(1));
+  if (HASH_TABS.has(hash)) setTab(hash.slice(1));
+  if (hash !== '#connections') loadConnectionsCount();
 });
+
+async function loadConnectionsCount() {
+  try {
+    const data = await api('/api/connections');
+    const s = data.summary || {};
+    const badge = $('#conn-badge');
+    if (badge && s.total_sources) {
+      badge.textContent = `${s.connected}/${s.total_sources}`;
+      badge.hidden = false;
+    }
+  } catch (e) { /* yok say */ }
+}

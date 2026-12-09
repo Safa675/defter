@@ -29,13 +29,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from cfv import db
 from cfv_site import auth as authmod
-from cfv_site import macros, mail_view, record_search
+from cfv_site import connections, macros, mail_view, record_search
 from cfv_site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "d3-force.bundle.min.js": "text/javascript", "records.js": "text/javascript",
-                "macros.js": "text/javascript", "mail.js": "text/javascript"}
+                "macros.js": "text/javascript", "mail.js": "text/javascript",
+                "connections.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -298,6 +299,18 @@ def make_handler(app: App):
                 with closing(s.checked_conn()) as conn:
                     result = mail_view.read_mail(conn, int(m.group(1)), q.get("key", ""), q.get("q", ""))
                 return self.json(result) if result is not None else self.json({"error": "yok"}, 404)
+            if path == "/api/connections":
+                synthetic = s.require_synthetic or s.model().synthetic
+                life_dir = None if synthetic else (db.data_dir() / "life")
+                vault_env = os.environ.get("BRAIN_REPO")
+                vault = Path(vault_env) if (vault_env and not synthetic) else None
+                pending_matches = s.meta().get("pending_matches", 0)
+                with closing(s.checked_conn()) as conn:
+                    result = connections.overview(
+                        conn, db_path=s.db_path, life_dir=life_dir, vault=vault,
+                        pending_matches=pending_matches, synthetic=synthetic,
+                    )
+                return self.json(result)
             if path == "/api/matches":
                 st = q.get("status", "pending")
                 if st not in ("pending", "auto", "same", "different", "blocked", "all"):

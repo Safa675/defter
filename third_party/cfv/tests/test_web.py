@@ -171,7 +171,8 @@ PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static
              "/api/meta", "/api/window?from=2024-01-01&to=2024-02-01", "/api/density?from=2024-01-01&to=2024-02-01",
              "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
              "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1",
-             "/static/records.js", "/static/macros.js", "/static/mail.js", "/api/macros", "/api/mail", "/api/mail/1",
+             "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
+             "/api/macros", "/api/mail", "/api/mail/1", "/api/connections",
              "/api/event/1", "/olmayan"]
 
 
@@ -497,3 +498,72 @@ def test_mail_view_lists_accounts_filters_searches_and_reads_threads(tmp_path):
         # Synthetic / no-life mode never leaks configured pending accounts from disk
         no_life = mail_view.list_mail(conn, life_dir=None)
         assert {a["account"] for a in no_life["accounts"]} == {"personal@example.invalid", "work@example.invalid"}
+
+
+def test_connections_overview_reports_sources_and_isolates_synthetic(tmp_path):
+    import datetime as dt
+    from contextlib import closing
+
+    from cfv import db as cdb
+    from cfv.ingest import Batch
+    from cfv_site import connections
+
+    path = cdb.init_db(tmp_path / "conn.sqlite")
+    life = tmp_path / "life"
+    (life / "gmail").mkdir(parents=True)
+    (life / "whatsapp").mkdir(parents=True)
+    (life / "gmail" / "accounts").write_text(
+        "personal personal@example.invalid\nproton me@proton.invalid proton-bridge\n",
+        encoding="utf-8",
+    )
+    (life / "whatsapp" / "chat.txt").write_text("dummy\n", encoding="utf-8")
+    (life / "me.txt").write_text("Ada\npersonal@example.invalid\n", encoding="utf-8")
+
+    vault = tmp_path / "vault"
+    fit = vault / "notes/personal/fitness"
+    fit.mkdir(parents=True)
+    (fit / "macros-targets.json").write_text(
+        json.dumps(dict(kcal_min=1900, kcal_max=2300, maintenance_kcal=2900, protein_min_g=160, protein_max_g=200)),
+        encoding="utf-8",
+    )
+    (fit / "macros.csv").write_text(
+        "date,meal,items,kcal,protein_g,carbs_g,fat_g,status,source,note\n"
+        "2026-12-08,1,Chicken,700,60,50,20,closed,,\n",
+        encoding="utf-8",
+    )
+
+    with closing(cdb.connect(path)) as conn, conn:
+        b_mail = Batch(conn, "gmail", life / "gmail" / "personal@example.invalid" / "messages.jsonl", "test")
+        b_mail.event("m1", "email", dt.datetime(2026, 11, 2, 10, tzinfo=dt.timezone.utc), title="Hello",
+                     body="Hi there", payload={"account": "personal@example.invalid", "direction": "in"})
+        b_wa = Batch(conn, "whatsapp-export", life / "whatsapp", "test")
+        b_wa.event("w1", "whatsapp", dt.datetime(2026, 11, 3, 10, tzinfo=dt.timezone.utc), title="Chat",
+                   body="Merhaba", payload={"chat": "Friends"})
+        b_notes = Batch(conn, "brain-notes", vault, "test")
+        b_notes.event("n1", "brain_note", dt.datetime(2026, 11, 4, 10, tzinfo=dt.timezone.utc), title="Topic",
+                      body="Note body", payload={"note_path": "topics/demo"})
+        b_chats = Batch(conn, "brain-archive:archive", tmp_path / "archive", "test")
+        b_chats.event("c1", "brain_conversation", dt.datetime(2026, 11, 5, 10, tzinfo=dt.timezone.utc), title="Session",
+                      body="Prompt", payload={"brain_ref": "session:archive:c1"})
+
+    store = Store(path, Decisions(tmp_path / "d.sqlite"))
+    with closing(store.checked_conn()) as conn:
+        ov = connections.overview(conn, db_path=path, life_dir=life, vault=vault, pending_matches=2)
+        items = {it["id"]: it for g in ov["groups"] for it in g["items"]}
+        assert ov["summary"]["total_records"] == 4
+        assert ov["summary"]["pending_matches"] == 2
+        assert ov["summary"]["identity"] == {"configured": True, "entries": 2}
+        assert items["mail"]["status"] == "partial" and len(items["mail"]["subitems"]) == 2
+        assert items["whatsapp"]["status"] == "connected" and items["whatsapp"]["count"] == 1
+        assert items["notes"]["status"] == "connected" and items["notes"]["count"] == 1
+        assert items["ai-chats"]["status"] == "connected" and items["ai-chats"]["count"] == 1
+        assert items["macros"]["status"] == "connected" and items["macros"]["count"] == 1
+        assert items["photos"]["status"] == "disconnected"
+        assert items["calendar"]["status"] == "disconnected"
+
+        # Synthetic mode never reads private life_dir or vault from disk
+        syn = connections.overview(conn, db_path=path, life_dir=life, vault=vault, synthetic=True)
+        syn_items = {it["id"]: it for g in syn["groups"] for it in g["items"]}
+        assert syn["summary"]["identity"] == {"configured": False, "entries": 0}
+        assert syn_items["macros"]["status"] == "disconnected"
+        assert [s["label"] for s in syn_items["mail"]["subitems"]] == ["personal@example.invalid"]
