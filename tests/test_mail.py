@@ -148,6 +148,99 @@ class MailSyncTest(unittest.TestCase):
             people = {r[0] for r in conn.execute("SELECT alias FROM person_alias WHERE source_kind='email'")}
             self.assertEqual(people, {"mira@example.invalid"})
 
+    def test_proton_bridge_and_generic_imap_sync_without_gmail_extensions(self):
+        class FakeBridge:
+            def __init__(self):
+                self.selected, self.specs, self.logins = None, [], []
+                m1 = EmailMessage()
+                m1["Subject"], m1["From"], m1["To"] = "Proton hello", "Ada <ada@example.invalid>", "me@protonmail.invalid"
+                m1["Date"], m1["Message-ID"] = "Wed, 04 Nov 2026 11:00:00 +0300", "<p1@example.invalid>"
+                m1.set_content("Encrypted at rest, bridged locally.")
+                m2 = EmailMessage()
+                m2["Subject"], m2["From"], m2["To"] = "Re: Proton hello", "me@protonmail.invalid", "Ada <ada@example.invalid>"
+                m2["Date"], m2["Message-ID"], m2["In-Reply-To"] = "Wed, 04 Nov 2026 11:15:00 +0300", "<p2@example.invalid>", "<p1@example.invalid>"
+                m2.set_content("Got it.")
+                m3 = EmailMessage()
+                m3["Subject"], m3["From"], m3["To"] = "Draft note", "me@protonmail.invalid", "Ada <ada@example.invalid>"
+                m3["Date"], m3["Message-ID"] = "Wed, 04 Nov 2026 11:20:00 +0300", "<p3@example.invalid>"
+                m3.set_content("unfinished")
+                self.msgs = {
+                    10: (m1.as_bytes(), b"\\Seen"),
+                    11: (m2.as_bytes(), b"\\Seen \\Flagged"),
+                    12: (m3.as_bytes(), b"\\Draft"),
+                }
+
+            def login(self, user, pw):
+                self.logins.append((user, pw))
+                return "OK", [b"ok"]
+
+            def list(self):
+                return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\All \\HasNoChildren) "/" "All Mail"']
+
+            def select(self, mailbox, readonly=False):
+                self.selected = (mailbox, readonly)
+                return "OK", [b"3"]
+
+            def response(self, code):
+                return code, [b"42"]
+
+            def uid(self, cmd, *args):
+                if cmd == "SEARCH":
+                    low = int(args[1].split()[1].split(":")[0])
+                    hits = [u for u in sorted(self.msgs) if u >= low] or [max(self.msgs)]
+                    return "OK", [" ".join(map(str, hits)).encode()]
+                self.specs.append(args[1])
+                out = []
+                for n, uid in enumerate(int(x) for x in args[0].split(",")):
+                    raw, flags = self.msgs[uid]
+                    header, _, text = raw.partition(b"\n\n")
+                    out.append((b'%d (UID %d FLAGS (%s) INTERNALDATE "04-Nov-2026 11:00:00 +0300" '
+                                b'BODY[HEADER] {%d}' % (n + 1, uid, flags, len(header) + 2), header + b"\n\n"))
+                    out.append((b" BODY[TEXT]<0> {%d}" % len(text), text))
+                    out.append(b")")
+                return "OK", out
+
+            def logout(self):
+                return "BYE", [b"bye"]
+
+        (self.life / "gmail" / "accounts").write_text(
+            "proton me@protonmail.invalid proton-bridge\n"
+            "custom custom@example.invalid imaps://imap.example.invalid:993\n"
+        )
+        specs = mail.account_specs(self.life)
+        self.assertEqual((specs[0].host, specs[0].port, specs[0].tls, specs[0].provider, specs[0].is_gmail),
+                         ("127.0.0.1", 1143, "starttls", "proton-bridge", False))
+        self.assertEqual((specs[1].host, specs[1].port, specs[1].tls, specs[1].provider, specs[1].is_gmail),
+                         ("imap.example.invalid", 993, "ssl", "imap", False))
+
+        (self.life / "gmail" / "accounts").write_text("proton me@protonmail.invalid proton-bridge\n")
+        bridge = FakeBridge()
+        with mock.patch.object(mail, "keyring_password", return_value="bridgepass"):
+            report = mail.sync(self.life, connect=lambda spec: bridge)
+        self.assertEqual(report, {"proton": {"new": 3, "full_read": True}})
+        self.assertEqual(bridge.selected, ('"All Mail"', True))
+        self.assertTrue(all("X-GM-" not in spec and "BODY.PEEK[" in spec for spec in bridge.specs))
+
+        out_file = self.life / "gmail" / "me@protonmail.invalid" / "messages.jsonl"
+        recs = [json.loads(x) for x in out_file.read_text().splitlines()]
+        self.assertEqual([r["id"] for r in recs], ["p1@example.invalid", "p2@example.invalid", "p3@example.invalid"])
+        self.assertEqual(recs[0]["thread"], "p1@example.invalid")
+        self.assertEqual(recs[1]["thread"], "p1@example.invalid")
+        self.assertIn("SENT", recs[1]["labels"])
+        self.assertIn("STARRED", recs[1]["labels"])
+        self.assertIn("DRAFT", recs[2]["labels"])
+
+        refresh(self.temporary / "cfv.sqlite", self.temporary / "vault", life=self.life)
+        with closing(sqlite3.connect(self.temporary / "cfv.sqlite")) as conn:
+            rows = conn.execute(
+                "SELECT title, json_extract(payload,'$.account'), json_extract(payload,'$.direction'), "
+                "json_extract(payload,'$.thread') FROM event WHERE kind='email' ORDER BY start_utc"
+            ).fetchall()
+            self.assertEqual(rows, [
+                ("Proton hello", "me@protonmail.invalid", "in", "p1@example.invalid"),
+                ("Re: Proton hello", "me@protonmail.invalid", "out", "p1@example.invalid"),
+            ])
+
 
 if __name__ == "__main__":
     unittest.main()

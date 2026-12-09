@@ -152,6 +152,35 @@ class LifeTest(unittest.TestCase):
         self.assertEqual(sorted(p.relative_to(self.temporary / "out").as_posix() for p in (self.temporary / "out").rglob("*") if p.is_file()),
                          ["calendar/Work.ics", "contacts/All Contacts.vcf", "mail/All mail Including Spam and Trash.mbox"])
 
+    def test_proton_export_eml_and_metadata_ingest(self):
+        import json as _json
+        proton_dir = self.life / "mail" / "me@protonmail.invalid" / "mail_2026"
+        proton_dir.mkdir(parents=True)
+        for name, subject, frm, to, label_ids, body in (
+            ("001", "Proton receipt", "Shop <shop@example.invalid>", "me@protonmail.invalid", ["0", "5"], "Order confirmed."),
+            ("002", "Re: Proton receipt", "me@protonmail.invalid", "Shop <shop@example.invalid>", ["2", "5"], "Thanks."),
+            ("003", "Junk offer", "Spam <spam@example.invalid>", "me@protonmail.invalid", ["4"], "Buy now"),
+        ):
+            msg = EmailMessage()
+            msg["Subject"], msg["From"], msg["To"] = subject, frm, to
+            msg["Date"], msg["Message-ID"] = "Thu, 05 Nov 2026 12:00:00 +0300", f"<{name}@proton.invalid>"
+            if name == "002":
+                msg["In-Reply-To"] = "<001@proton.invalid>"
+            msg.set_content(body)
+            (proton_dir / f"{name}.eml").write_bytes(msg.as_bytes())
+            (proton_dir / f"{name}.metadata.json").write_text(_json.dumps({"Payload": {"LabelIDs": label_ids}}))
+        with self.refresh() as conn:
+            rows = conn.execute(
+                "SELECT title, json_extract(payload,'$.account'), json_extract(payload,'$.direction'), "
+                "json_extract(payload,'$.thread') FROM event WHERE kind='email' ORDER BY title"
+            ).fetchall()
+            self.assertEqual(rows, [
+                ("Proton receipt", "me@protonmail.invalid", "in", "001@proton.invalid"),
+                ("Re: Proton receipt", "me@protonmail.invalid", "out", "001@proton.invalid"),
+            ])
+            people = conn.execute("SELECT alias FROM person_alias WHERE source_kind='email'").fetchall()
+            self.assertEqual(people, [("shop@example.invalid",)])
+
 
 if __name__ == "__main__":
     unittest.main()

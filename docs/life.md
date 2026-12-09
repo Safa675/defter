@@ -11,8 +11,8 @@ Default `data/private/life` (outside git, mode 700):
 | Path | Content | Where it comes from |
 |---|---|---|
 | `whatsapp/*.txt`, `*.zip` | one file per chat | WhatsApp > chat menu > More > Export chat > Without media |
-| `mail/*.mbox` | mail | Google Takeout > Mail |
-| `gmail/accounts`, `gmail/<address>/` | mail, kept current | `defter mail-sync` (see below); use this or Takeout mail, not both |
+| `mail/*.mbox`, `mail/<address>/**/*.eml` | mail exports | Google Takeout > Mail (`.mbox`), or Proton Mail Export Tool (`.eml` + `.metadata.json`) |
+| `gmail/accounts`, `gmail/<address>/` | mail, kept current | `defter mail-sync` (Gmail/Google Workspace IMAP or Proton Mail Bridge IMAP); use this or exports, not both |
 | `calendar/*.ics` | calendars | Google Takeout > Calendar |
 | `contacts/*.vcf` | contacts | Google Takeout > Contacts |
 | `me.txt` | optional: your WhatsApp display names and e-mail addresses, one per line | you |
@@ -31,18 +31,26 @@ attachments are not read.
 3. `defter refresh --db data/private/processed/cfv.sqlite --vault ~/second-brain --archive ~/second-brain-archive/conversations
    --source-name archive --legacy ~/second-brain-archive/legacy --life data/private/life`, then reload the site.
 
-## Gmail, kept current (laptop only)
+## Mail sync, kept current (laptop only)
 
-`defter mail-sync` reads Gmail over IMAP (imap.gmail.com:993) with one Google App Password per account. It opens All
-Mail read-only and fetches with BODY.PEEK, so nothing is marked as read, and keeps headers, labels, thread and a
-200-character snippet per message, never whole bodies or attachments. Each run fetches only mail newer than the last.
+`defter mail-sync` reads mail over IMAP (Gmail / Google Workspace on `imap.gmail.com:993`, Proton Mail Bridge on
+`127.0.0.1:1143` via STARTTLS, or generic `imaps://` / `imap+starttls://` servers) with one password per account in the
+system keyring. It opens All Mail read-only and fetches with BODY.PEEK, so nothing is marked as read, and keeps headers,
+labels, thread and a 200-character snippet per message, never whole bodies or attachments. Each run fetches only mail
+newer than the last.
 
 1. `sudo apt install libsecret-tools`
-2. Create an App Password per account (myaccount.google.com/apppasswords) and store it in the keyring from your own
-   terminal: `secret-tool store --label "brain mail personal" service brain-mail account personal` (and `bilun`).
-   It prompts for the password, so it never appears on screen, in shell history or in a file.
-3. `gmail/accounts` lists `<label> <address>` per line; the label matches the keyring entry.
-4. The hourly laptop job `ops/laptop/defter-life.sh` in the notes repo runs mail-sync, then refresh and embed.
+2. **Gmail / Google Workspace:** Create an App Password per account (myaccount.google.com/apppasswords) and store it in
+   the keyring from your own terminal: `secret-tool store --label "brain mail personal" service brain-mail account personal`
+   (and `work`). It prompts for the password, so it never appears on screen, in shell history or in a file.
+3. **Proton Mail (paid plan, live hourly sync):** Install and sign into Proton Mail Bridge (`127.0.0.1:1143`), add
+   `proton you@protonmail.invalid proton-bridge` to `gmail/accounts`, and store the **Bridge password** with
+   `secret-tool store --label "brain mail proton" service brain-mail account proton`.
+4. **Proton Mail (free plan, periodic export):** Run Proton's official `proton-mail-export-cli` into
+   `data/private/life/mail/you@protonmail.invalid/`; `defter refresh --life` reads the `.eml` + `.metadata.json` files
+   directly.
+5. `gmail/accounts` lists `<label> <address> [server]` per line; the label matches the keyring entry.
+6. The hourly laptop job `ops/laptop/defter-life.sh` in the notes repo runs mail-sync, then refresh and embed.
 
 An App Password opens the whole mailbox, including sending; read-only here is the connector's choice, not a limit of the
 credential. Revoke it at the same page if the laptop is lost.

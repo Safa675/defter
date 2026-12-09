@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import json
 import mailbox
 import quopri
 import re
@@ -33,6 +34,9 @@ from cfv.timeutil import DEFAULT_TZ
 IMPORTER = "defter.life@1"
 SNIPPET = 200
 SKIP_LABELS = {"spam", "trash", "drafts", "draft"}
+_PROTON_LABELS = {"0": "INBOX", "1": "DRAFT", "2": "SENT", "3": "TRASH", "4": "SPAM",
+                  "6": "ARCHIVE", "7": "SENT", "8": "DRAFT", "10": "STARRED"}
+_MSG_ID = re.compile(r"<([^>\s]+)>")
 
 # ------------------------------------------------------------------ WhatsApp
 _ANDROID = re.compile(r"^(\d{1,2})[./](\d{1,2})[./](\d{2,4}),?\s(\d{1,2}):(\d{2})(?::(\d{2}))?\s?([AaPp][Mm])?\s-\s(.*)$")
@@ -177,8 +181,65 @@ def _addresses(*headers) -> list[tuple[str, str]]:
     return [(n.strip(), a.strip().lower()) for n, a in getaddresses([str(h) for h in headers if h]) if "@" in a]
 
 
+def _thread_id(msg) -> str | None:
+    if msg["X-GM-THRID"]:
+        return str(msg["X-GM-THRID"]).strip() or None
+    refs = _MSG_ID.findall(str(msg["References"] or ""))
+    if refs:
+        return refs[0]
+    reply = _MSG_ID.findall(str(msg["In-Reply-To"] or ""))
+    if reply:
+        return reply[0]
+    mid = _MSG_ID.findall(str(msg["Message-ID"] or ""))
+    return mid[0] if mid else None
+
+
+def _proton_metadata_labels(eml_path: Path) -> list[str]:
+    meta_path = eml_path.with_suffix(".metadata.json")
+    if not meta_path.is_file():
+        return []
+    try:
+        raw = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    payload = raw.get("Payload") if isinstance(raw, dict) and isinstance(raw.get("Payload"), dict) else raw
+    if not isinstance(payload, dict):
+        return []
+    ids = payload.get("LabelIDs") or payload.get("labels") or []
+    out: list[str] = []
+    for item in ids:
+        mapped = _PROTON_LABELS.get(str(item), str(item))
+        if mapped not in ("5", "ALL_MAIL") and mapped not in out:
+            out.append(mapped)
+    return out
+
+
+def _ingest_mail_records(batch: Batch, account: str, records: list[tuple], mine: set[str], stats: dict) -> None:
+    seen = set()
+    for ident, when, labels, msg, snippet in records:
+        if ident in seen:
+            continue
+        seen.add(ident)
+        lower_labels = {x.lower() for x in labels}
+        senders = {addr for _, addr in _addresses(msg["From"])}
+        out = "sent" in lower_labels or bool(senders & mine)
+        if out and "sent" not in lower_labels:
+            labels = [*labels, "SENT"]
+        to = ", ".join(str(x) for x in (msg["To"], msg["Cc"]) if x)
+        body = "\n".join(x for x in (msg["From"] and f"Kimden: {msg['From']}", to and f"Kime: {to}", snippet) if x)
+        eid = batch.event(ident, "email", when, title=str(msg["Subject"] or "") or None, body=body or None,
+                          payload={"account": account, "from": str(msg["From"] or "") or None, "to": to or None,
+                                   "labels": labels, "thread": _thread_id(msg),
+                                   "direction": "out" if out else "in"})
+        for name, addr in (_addresses(msg["To"], msg["Cc"]) if out else _addresses(msg["From"])):
+            if addr not in mine:
+                batch.link_person(eid, batch.person(addr, name or addr, "email"), "recipient" if out else "sender")
+        stats["emails"] += 1
+
+
 def ingest_mail(conn, folder: Path, me: set[str] = frozenset()) -> dict:
     stats = {"emails": 0, "skipped": 0}
+    base_mine = {a.lower() for a in me if "@" in a}
     for path in sorted(folder.glob("*.mbox")):
         batch = Batch(conn, "gmail-takeout", path, IMPORTER)
         records, sent_from = [], Counter()
@@ -202,23 +263,49 @@ def ingest_mail(conn, folder: Path, me: set[str] = frozenset()) -> dict:
             ident = str(msg["Message-ID"] or "").strip("<> ") or hashlib.sha1(
                 f"{msg['From']}{msg['Date']}{msg['Subject']}".encode()).hexdigest()
             records.append((ident, when, labels, msg, _snippet(msg)))
-        mine = {a.lower() for a in me if "@" in a} | set(sent_from)
-        seen = set()
-        for ident, when, labels, msg, snippet in records:
-            if ident in seen:
+        mine = base_mine | set(sent_from) | ({path.stem.lower()} if "@" in path.stem else set())
+        _ingest_mail_records(batch, path.stem, records, mine, stats)
+
+    # Folder-based .eml exports (e.g., Proton Mail Export Tool under mail/<account>/**/*.eml)
+    eml_groups: dict[str, tuple[Path, list[Path]]] = {}
+    for eml_path in sorted(folder.rglob("*.eml")):
+        rel = eml_path.relative_to(folder)
+        if len(rel.parts) >= 2:
+            account = rel.parts[0]
+            root_path = folder / account
+        else:
+            account = folder.name
+            root_path = folder
+        eml_groups.setdefault(account, (root_path, []))[1].append(eml_path)
+    for account, (root_path, eml_paths) in sorted(eml_groups.items()):
+        batch = Batch(conn, "mail-export", root_path, IMPORTER)
+        records, sent_from = [], Counter()
+        for eml_path in eml_paths:
+            try:
+                msg = message_from_bytes(eml_path.read_bytes(), policy=policy.default)
+                when = parsedate_to_datetime(str(msg["Date"]))
+            except (OSError, TypeError, ValueError, IndexError):
+                stats["skipped"] += 1
                 continue
-            seen.add(ident)
-            out = "sent" in {x.lower() for x in labels}
-            to = ", ".join(str(x) for x in (msg["To"], msg["Cc"]) if x)
-            body = "\n".join(x for x in (msg["From"] and f"Kimden: {msg['From']}", to and f"Kime: {to}", snippet) if x)
-            eid = batch.event(ident, "email", when, title=str(msg["Subject"] or "") or None, body=body or None,
-                              payload={"account": path.stem, "from": str(msg["From"] or "") or None, "to": to or None,
-                                       "labels": labels, "thread": str(msg["X-GM-THRID"] or "") or None,
-                                       "direction": "out" if out else "in"})
-            for name, addr in (_addresses(msg["To"], msg["Cc"]) if out else _addresses(msg["From"])):
-                if addr not in mine:
-                    batch.link_person(eid, batch.person(addr, name or addr, "email"), "recipient" if out else "sender")
-            stats["emails"] += 1
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=dt.timezone.utc)
+            labels = _proton_metadata_labels(eml_path)
+            origin = str(msg["X-Pm-Origin"] or "").strip().lower()
+            if origin == "sent" and "SENT" not in labels:
+                labels.append("SENT")
+            elif origin == "draft" and "DRAFT" not in labels:
+                labels.append("DRAFT")
+            if SKIP_LABELS & {x.lower() for x in labels}:
+                stats["skipped"] += 1
+                continue
+            sender = _addresses(msg["From"])
+            if "sent" in {x.lower() for x in labels} and sender:
+                sent_from[sender[0][1]] += 1
+            ident = str(msg["Message-ID"] or "").strip("<> ") or hashlib.sha1(
+                f"{eml_path.name}{msg['From']}{msg['Date']}{msg['Subject']}".encode()).hexdigest()
+            records.append((ident, when, labels, msg, _snippet(msg)))
+        mine = base_mine | set(sent_from) | ({account.lower()} if "@" in account else set())
+        _ingest_mail_records(batch, account, records, mine, stats)
     return stats
 
 
@@ -305,7 +392,7 @@ def ingest_life(conn, folder: Path) -> dict:
     me, stats = read_me(folder), {}
     if (folder / "whatsapp").is_dir() and any((folder / "whatsapp").glob("*")):
         stats["whatsapp"] = ingest_whatsapp(conn, folder / "whatsapp", me)
-    if (folder / "mail").is_dir() and any((folder / "mail").glob("*.mbox")):
+    if (folder / "mail").is_dir() and (any((folder / "mail").glob("*.mbox")) or any((folder / "mail").rglob("*.eml"))):
         stats["mail"] = ingest_mail(conn, folder / "mail", me)
     if (folder / "gmail").is_dir() and any((folder / "gmail").glob("*/messages.jsonl")):
         stats["gmail"] = gmail.ingest(conn, folder / "gmail")
