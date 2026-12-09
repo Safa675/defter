@@ -289,7 +289,7 @@ def refresh(path: Path, vault: Path, calendars=(), sessions: Path | None = None,
                     if legacy is not None:
                         ingest_legacy(conn, legacy)
                     if life is not None:
-                        ingest_life(conn, life)
+                        ingest_life(conn, life.resolve())
                     ingest_notes(conn, vault)
                     conn.execute("INSERT OR REPLACE INTO meta VALUES ('brain_mode', 'private')")
                     conn.execute("DELETE FROM brain_reference")
