@@ -1,0 +1,10 @@
+#!/bin/sh
+# Start the bundled frontend without relying on exports in an interactive shell.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$root/third_party/cfv/src/site${PYTHONPATH:+:$PYTHONPATH}"
+export CFV_DATA="${CFV_DATA:-$root/data/private}"
+export CFV_SITE_STATE="${CFV_SITE_STATE:-${BRAIN_ROOT:-$HOME/brain}/state/cfv-site}"
+export BRAIN_REPO="${BRAIN_REPO:-${BRAIN_ROOT:-$HOME/brain}/repo}"
+cd "$root"
+exec uv run --locked --offline python -m cfv_site.server "$@"

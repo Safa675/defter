@@ -173,6 +173,19 @@ class Store:
     def conn(self) -> sqlite3.Connection:
         return open_ro(self.db_path)
 
+    def checked_conn(self) -> sqlite3.Connection:
+        conn = self.conn()
+        if self.require_synthetic:
+            # Validate and read from the same snapshot across a concurrent database refresh.
+            try:
+                conn.execute("BEGIN")
+                if not conn.execute("SELECT 1 FROM meta WHERE key = 'synthetic' AND value = '1'").fetchone():
+                    raise NotSynthetic(str(self.db_path))
+            except Exception:
+                conn.close()
+                raise
+        return conn
+
     def model(self) -> Model:
         key = (_db_sig(self.db_path), self.decisions.version)
         with self._lock:

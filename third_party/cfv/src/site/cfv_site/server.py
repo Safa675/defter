@@ -10,6 +10,7 @@ Oturumsuz açılabilen yalnız: GET /login, POST /login, GET /robots.txt. Geri k
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import html
 import json
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import closing
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,11 +29,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from cfv import db
 from cfv_site import auth as authmod
+from cfv_site import macros, mail_view, record_search
 from cfv_site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
-                "d3-force.bundle.min.js": "text/javascript"}
+                "d3-force.bundle.min.js": "text/javascript", "records.js": "text/javascript",
+                "macros.js": "text/javascript", "mail.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -52,18 +56,18 @@ def allowed_origins() -> set[str]:
 
 LOGIN_HTML = """<!doctype html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>CFV — giriş</title><style nonce="{nonce}">
+<title>Defter — giriş</title><style nonce="{nonce}">
 :root{{color-scheme:dark}}body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#17181c;
 color:#d8d8dc;font:15px/1.4 system-ui,sans-serif}}form{{width:min(320px,calc(100vw - 32px));display:grid;gap:12px}}
 h1{{font-size:18px;font-weight:600;margin:0}}.slogan{{color:#8b8d96;font-style:italic;font-size:13px;margin:-8px 0 4px}}input{{font:inherit;padding:10px 12px;border-radius:8px;
 border:1px solid #3a3c44;background:#202228;color:inherit}}button{{font:inherit;padding:10px;border-radius:8px;
 border:0;background:#6d8cff;color:#0d0f14;font-weight:600;cursor:pointer}}p{{margin:0;color:#ff8f8f;font-size:13px}}
-</style></head><body><form method="post" action="/login"><h1>CFV</h1><div class="slogan">put yourself in a flash disk</div>{msg}
+</style></head><body><form method="post"><h1>Defter</h1><div class="slogan">put yourself in a flash disk</div>{msg}
 <input type="password" name="password" autocomplete="current-password" autofocus required aria-label="Şifre"
 placeholder="Şifre"><button>Giriş</button></form></body></html>"""
 
 NOT_CONFIGURED = """<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">
-<title>CFV</title><p>Şifre ayarlanmamış.</p>"""
+<title>Defter</title><p>Şifre ayarlanmamış.</p>"""
 
 
 class App:
@@ -261,6 +265,39 @@ def make_handler(app: App):
                 return self.json(s.photos(*self.range(q)))
             if path == "/api/search":
                 return self.json(s.search_people(q.get("q", "")[:80]))
+            if path == "/api/macros":
+                vault = os.environ.get("BRAIN_REPO")
+                if not vault or s.require_synthetic or s.model().synthetic:
+                    return self.json({"days": [], "targets": None})
+                try:
+                    return self.json(macros.read(Path(vault)))
+                except (OSError, ValueError, KeyError, TypeError, csv.Error):
+                    return self.json({"error": "Makro kayıtları okunamadı."}, 503)
+            if path == "/api/records":
+                with closing(s.checked_conn()) as conn:
+                    result = record_search.find(conn, q.get("q", ""), q.get("source", "all"),
+                                                q.get("from", ""), q.get("to", ""), int(q.get("page", 0)))
+                return self.json(result)
+            m = re.fullmatch(r"/api/records/(\d+)", path)
+            if m:
+                with closing(s.checked_conn()) as conn:
+                    result = record_search.read(conn, int(m.group(1)), q.get("key", ""), q.get("q", ""),
+                                                int(q["offset"]) if "offset" in q else None)
+                return self.json(result) if result is not None else self.json({"error": "yok"}, 404)
+            if path == "/api/mail":
+                life_dir = None if (s.require_synthetic or s.model().synthetic) else (db.data_dir() / "life")
+                with closing(s.checked_conn()) as conn:
+                    result = mail_view.list_mail(
+                        conn, life_dir=life_dir, account=q.get("account", ""),
+                        direction=q.get("direction", "all"), query=q.get("q", ""),
+                        start=q.get("from", ""), end=q.get("to", ""), page=int(q.get("page", 0)),
+                    )
+                return self.json(result)
+            m = re.fullmatch(r"/api/mail/(\d+)", path)
+            if m:
+                with closing(s.checked_conn()) as conn:
+                    result = mail_view.read_mail(conn, int(m.group(1)), q.get("key", ""), q.get("q", ""))
+                return self.json(result) if result is not None else self.json({"error": "yok"}, 404)
             if path == "/api/matches":
                 st = q.get("status", "pending")
                 if st not in ("pending", "auto", "same", "different", "blocked", "all"):

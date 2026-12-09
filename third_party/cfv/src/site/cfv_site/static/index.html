@@ -4,14 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>CFV</title>
+<title>Defter</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand">CFV <span class="slogan">put yourself in a flash disk</span> <span id="synth" class="tag" hidden>örnek veri</span></div>
+  <div class="brand">Defter <span class="slogan">put yourself in a flash disk</span> <span id="synth" class="tag" hidden>örnek veri</span></div>
   <nav class="tabs">
     <button data-tab="tl" class="on">Zaman çizgisi</button>
+    <button data-tab="records">Kayıt ara</button>
+    <button data-tab="mail">E-posta</button>
+    <button data-tab="macros">Makrolar</button>
     <button data-tab="mx">Eşleşmeler <span id="badge" class="badge" hidden></span></button>
   </nav>
   <div class="search">
@@ -28,6 +31,107 @@
     <div id="tip" class="tip" hidden></div>
     <div id="span" class="span-label"></div>
     <div class="hint">tekerlek: yakınlaş · sürükle: kaydır · tıkla: ayrıntı · çift tık: o döneme in</div>
+  </section>
+
+  <section id="records" class="view" hidden>
+    <div class="records-toolbar">
+      <h1>Kayıt ara</h1>
+      <form id="record-form" role="search" class="record-form">
+        <label class="record-query">Arama
+          <input name="q" type="search" placeholder="Konu, isim veya kelime" required maxlength="200" autocomplete="off">
+        </label>
+        <label>Kaynak
+          <select name="source">
+            <option value="all">Tüm kaynaklar</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="chat">AI sohbetleri</option>
+            <option value="note">Notlar</option>
+          </select>
+        </label>
+        <label>Başlangıç<input name="from" type="date"></label>
+        <label>Bitiş<input name="to" type="date"></label>
+        <button class="primary" type="submit">Ara</button>
+      </form>
+    </div>
+    <div class="record-columns">
+      <div class="record-list">
+        <p id="record-status" class="muted" role="status">WhatsApp mesajlarında, AI sohbetlerinde ve notlarda ara.</p>
+        <div id="record-results"></div>
+        <button id="record-more" type="button" hidden>Daha fazla göster</button>
+      </div>
+      <aside id="record-detail" class="record-detail" aria-label="Kaynak" hidden>
+        <button id="record-close" class="ghost" type="button" aria-label="Kaynağı kapat">×</button>
+        <div id="record-body"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="mail" class="view" hidden aria-labelledby="mail-title">
+    <div class="mail-toolbar">
+      <div class="mail-head">
+        <div>
+          <h1 id="mail-title">E-posta</h1>
+          <p id="mail-summary" class="muted"></p>
+        </div>
+      </div>
+      <div id="mail-accounts" class="mail-accounts" role="group" aria-label="E-posta hesapları"></div>
+      <details id="mail-setup" class="mail-setup" hidden>
+        <summary id="mail-setup-summary"></summary>
+        <div id="mail-setup-body" class="mail-setup-body"></div>
+      </details>
+      <form id="mail-form" role="search" class="record-form mail-form">
+        <label class="record-query">Arama
+          <input name="q" type="search" placeholder="Konu, gönderen, alıcı veya özet" maxlength="200" autocomplete="off">
+        </label>
+        <label>Yön
+          <select name="direction">
+            <option value="all">Tümü</option>
+            <option value="in">Gelen</option>
+            <option value="out">Giden</option>
+          </select>
+        </label>
+        <label>Başlangıç<input name="from" type="date"></label>
+        <label>Bitiş<input name="to" type="date"></label>
+        <button class="primary" type="submit">Filtrele</button>
+        <button id="mail-reset" class="ghost" type="button" hidden>Temizle</button>
+      </form>
+    </div>
+    <div class="record-columns mail-columns">
+      <div class="record-list mail-list">
+        <p id="mail-status" class="muted" role="status">E-postalar yükleniyor…</p>
+        <div id="mail-results"></div>
+        <button id="mail-more" type="button" hidden>Daha fazla göster</button>
+      </div>
+      <aside id="mail-detail" class="record-detail mail-detail" aria-label="E-posta ayrıntısı" hidden>
+        <button id="mail-close" class="ghost mail-close" type="button" aria-label="Ayrıntıyı kapat">×</button>
+        <div id="mail-body"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="macros" class="view" hidden aria-labelledby="macro-title">
+    <div class="macro-wrap">
+      <header class="macro-heading">
+        <div><h1 id="macro-title">Makrolar</h1><p id="macro-coverage" class="muted"></p></div>
+        <div id="macro-range" class="macro-range" role="group" aria-label="Gösterilen dönem" hidden>
+          <button type="button" data-days="7" aria-pressed="false">7 gün</button>
+          <button type="button" data-days="30" aria-pressed="false">30 gün</button>
+          <button type="button" data-days="0" aria-pressed="true">Tümü</button>
+        </div>
+      </header>
+      <p id="macro-status" role="status"></p>
+      <button id="macro-retry" type="button" hidden>Tekrar dene</button>
+      <div id="macro-content" hidden>
+        <div id="macro-charts" class="macro-charts"></div>
+        <h2 class="macro-days-title">Günlük kayıtlar</h2>
+        <div class="macro-table-wrap">
+          <table class="macro-table">
+            <thead><tr><th scope="col">Gün</th><th scope="col">Enerji</th><th scope="col">Protein</th><th scope="col">Karb.</th><th scope="col">Yağ</th></tr></thead>
+            <tbody id="macro-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section id="mx" class="view" hidden>
@@ -51,5 +155,8 @@
 </main>
 <script src="/static/d3-force.bundle.min.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/records.js"></script>
+<script src="/static/mail.js"></script>
+<script src="/static/macros.js"></script>
 </body>
 </html>

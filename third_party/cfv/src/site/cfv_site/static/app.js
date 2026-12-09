@@ -694,10 +694,31 @@ $('#mx').addEventListener('click', async e => {
 function setTab(tab) {
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === tab);
   $('#tl').hidden = tab !== 'tl'; $('#mx').hidden = tab !== 'mx';
+  $('#records').hidden = tab !== 'records';
+  $('#mail').hidden = tab !== 'mail';
+  $('#macros').hidden = tab !== 'macros';
+  const dataTab = tab === 'records' || tab === 'mail' || tab === 'macros';
+  $('.top').classList.toggle('records-active', dataTab);
+  $('main').classList.toggle('records-active', dataTab);
+  if (tab === 'records') {
+    history.replaceState(null, '', '#records');
+    $('#record-form input[type="search"]').focus();
+  } else if (tab === 'mail') {
+    history.replaceState(null, '', '#mail');
+    loadMail();
+  } else if (tab === 'macros') {
+    history.replaceState(null, '', '#macros');
+    loadMacros();
+  } else if (['#records', '#mail', '#macros'].includes(location.hash)) {
+    history.replaceState(null, '', S.meta?.first ? `#${toD(S.t0)}..${toD(S.t1)}` : location.pathname);
+  }
   closePanel(); S.selected = null;
-  if (tab === 'mx') loadMatches(); else { resize(); }
+  if (tab === 'mx') loadMatches(); else if (tab === 'tl' && S.meta?.first) resize();
 }
 for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => setTab(b.dataset.tab);
+window.addEventListener('hashchange', () => {
+  if (['#records', '#mail', '#macros'].includes(location.hash)) setTab(location.hash.slice(1));
+});
 
 function buildFilters() {
   $('#filters').innerHTML = Object.entries(TYPES).map(([k, t]) =>
@@ -756,14 +777,19 @@ async function refreshMeta() {
 }
 
 // ------------------------------------------------------------------ başlangıç
-(async function init() {
+document.addEventListener('DOMContentLoaded', async function init() {
   loadColors();
   buildFilters();
   await refreshMeta();
-  if (!S.meta.first) { $('#span').textContent = 'Veri yok.'; return; }
-  resize();
-  window.addEventListener('resize', resize);
-  const h = location.hash.match(/^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/);
-  if (h) setView(toT(h[1]), toT(h[2]), false);
-  else { const t1 = toT(S.meta.last) + 7 * DAY; setView(t1 - 365 * DAY, t1, false); }
-})();
+  const hash = location.hash;
+  if (S.meta.first) {
+    resize();
+    window.addEventListener('resize', () => { if (!$('#tl').hidden) resize(); });
+    const h = hash.match(/^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/);
+    if (h) setView(toT(h[1]), toT(h[2]), false);
+    else { const t1 = toT(S.meta.last) + 7 * DAY; setView(t1 - 365 * DAY, t1, false); }
+  } else {
+    $('#span').textContent = 'Veri yok.';
+  }
+  if (['#records', '#mail', '#macros'].includes(hash)) setTab(hash.slice(1));
+});

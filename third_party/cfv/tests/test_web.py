@@ -17,7 +17,7 @@ import pytest
 
 from cfv_site import auth as authmod
 from cfv_site import match, synth
-from cfv_site.data import Store
+from cfv_site.data import NotSynthetic, Store
 from cfv_site.decisions import Decisions
 from cfv_site.server import App, make_handler
 
@@ -170,7 +170,9 @@ def req(port, method, path, body=None, headers=None):
 PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static/d3-force.bundle.min.js",
              "/api/meta", "/api/window?from=2024-01-01&to=2024-02-01", "/api/density?from=2024-01-01&to=2024-02-01",
              "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
-             "/api/matches", "/api/search?q=a", "/api/event/1", "/olmayan"]
+             "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1",
+             "/static/records.js", "/static/macros.js", "/static/mail.js", "/api/macros", "/api/mail", "/api/mail/1",
+             "/api/event/1", "/olmayan"]
 
 
 def test_nothing_without_session(server):
@@ -192,6 +194,14 @@ def login(port, pw=PW, origin=None):
                {"Origin": origin, "Content-Type": "application/x-www-form-urlencoded"})
 
 
+def test_synthetic_site_keeps_private_macros_separate(server, monkeypatch, tmp_path):
+    monkeypatch.setenv("BRAIN_REPO", str(tmp_path / "unreadable"))
+    r, _ = login(server)
+    cookie = r.getheader("Set-Cookie").split(";", 1)[0]
+    r, body = req(server, "GET", "/api/macros", headers={"Cookie": cookie})
+    assert r.status == 200 and json.loads(body) == {"targets": None, "days": []}
+
+
 def test_login_flow(server):
     r, _ = login(server, origin="https://evil.test")
     assert r.status == 403
@@ -204,7 +214,7 @@ def test_login_flow(server):
     assert sc.startswith(authmod.COOKIE + "=")
     cookie = sc.split(";")[0]
     for p in PROTECTED[:-1]:
-        if "person/1" in p or "event/1" in p or "thumb/1" in p:
+        if p in ("/api/person/1", "/api/event/1", "/api/thumb/1", "/api/records/1", "/api/mail/1"):
             continue
         r2, _ = req(server, "GET", p, headers={"Cookie": cookie})
         assert r2.status == 200, p
@@ -376,3 +386,114 @@ def test_sms_http(sms_server, capsys):
     assert req(port, "GET", "/api/meta", headers={"Authorization": f"Bearer {tok}"})[0].status == 401
     log = capsys.readouterr().err
     assert "/ingest/sms 200" in log and "gizli-sentetik-metin" not in log and tok not in log and "900001112233" not in log
+
+
+def test_record_search_opens_exact_indexed_source(tmp_path):
+    import datetime as dt
+    from contextlib import closing
+
+    from cfv import db as cdb
+    from cfv.ingest import Batch
+    from cfv_site import record_search
+
+    path = cdb.init_db(tmp_path / "search.sqlite")
+    chat_text = ("A long opening line in this conversation.\n" * 350
+                 + "🌊 Liman toplantısı için pazartesi kararlaştırıldı.\n" + "more context\n" * 1100)
+    with closing(cdb.connect(path)) as conn, conn:
+        for kind, day, title, body, payload in (
+            ("brain_conversation", 3, "Planning session", chat_text,
+             {"brain_ref": "session:example", "source_file": "archive/conversation.md"}),
+            ("whatsapp", 2, "Harbour group", "Liman toplantısı ertelendi.", {"sender": "Ayla"}),
+            ("brain_note", 1, "Decision", "Liman toplantısı tutanağı.", {"brain_ref": "note:example"}),
+            ("email", 4, "Old mail", "Liman toplantısı.", {}),
+        ):
+            batch = Batch(conn, kind, tmp_path / kind, "test")
+            batch.event("fixture", kind, dt.datetime(2026, 11, day, 10, tzinfo=dt.timezone.utc),
+                        title=title, body=body, payload=payload)
+    store = Store(path, Decisions(tmp_path / "d.sqlite"))
+    with closing(store.checked_conn()) as conn:
+        hits = record_search.find(conn, "liman toplantisi", "all", "", "", 0)["results"]
+        assert [item["kind"] for item in hits] == ["brain_conversation", "whatsapp", "brain_note"]
+        assert hits[1]["sender"] == "Ayla"
+        assert hits[0]["preview"][1] == "Liman toplantısı"
+        assert record_search.find(conn, "liman", "note", "2026-11-02", "", 0)["results"] == []
+        task = hits[0]
+        view = record_search.read(conn, task["id"], task["key"], "liman toplantisi", None)
+        assert view["offset"] > 12000 and view["body"][1] == "Liman toplantısı"
+        assert view["source"] == "archive/conversation.md" and view["reference"] == "session:example"
+        assert record_search.read(conn, task["id"], "stale", "liman", None) is None
+        msg = hits[1]
+        view = record_search.read(conn, msg["id"], msg["key"], "liman", None)
+        assert "".join(view["body"]) == "Liman toplantısı ertelendi."
+        assert view["sender"] == "Ayla"
+
+    with pytest.raises(NotSynthetic):
+        Store(path, Decisions(tmp_path / "d.sqlite"), require_synthetic=True).checked_conn()
+
+
+def test_mail_view_lists_accounts_filters_searches_and_reads_threads(tmp_path):
+    import datetime as dt
+    from contextlib import closing
+
+    from cfv import db as cdb
+    from cfv.ingest import Batch
+    from cfv_site import mail_view
+
+    path = cdb.init_db(tmp_path / "mail.sqlite")
+    life = tmp_path / "life"
+    (life / "gmail").mkdir(parents=True)
+    (life / "gmail" / "accounts").write_text(
+        "personal personal@example.invalid\n"
+        "work work@example.invalid\n"
+        "proton me@proton.invalid proton-bridge\n",
+        encoding="utf-8",
+    )
+    (life / "gmail" / "work@example.invalid").mkdir()
+    (life / "gmail" / "work@example.invalid" / "state.json").write_text(
+        json.dumps({"last_fetch": "2026-12-09T14:20:12+00:00"}), encoding="utf-8"
+    )
+    with closing(cdb.connect(path)) as conn, conn:
+        b1 = Batch(conn, "gmail", life / "gmail" / "personal@example.invalid" / "messages.jsonl", "test")
+        b1.event("m1", "email", dt.datetime(2026, 11, 2, 10, tzinfo=dt.timezone.utc), title="Invoice review",
+                 body="Kimden: Ali <ali@example.invalid>\nKime: personal@example.invalid\nPlease check SUT rule 12.",
+                 payload={"account": "personal@example.invalid", "from": "Ali <ali@example.invalid>",
+                          "to": "personal@example.invalid", "labels": ["INBOX"], "thread": "t1", "direction": "in"})
+        b2 = Batch(conn, "gmail", life / "gmail" / "work@example.invalid" / "messages.jsonl", "test")
+        b2.event("m2", "email", dt.datetime(2026, 11, 3, 9, tzinfo=dt.timezone.utc), title="Hospital demo",
+                 body="Kimden: Lead <lead@hospital.invalid>\nKime: work@example.invalid\nLet us meet Tuesday.",
+                 payload={"account": "work@example.invalid", "from": "Lead <lead@hospital.invalid>",
+                          "to": "work@example.invalid", "labels": ["INBOX", "IMPORTANT"], "thread": "t2", "direction": "in"})
+        b2.event("m3", "email", dt.datetime(2026, 11, 3, 11, tzinfo=dt.timezone.utc), title="Re: Hospital demo",
+                 body="Kimden: work@example.invalid\nKime: Lead <lead@hospital.invalid>\nConfirmed for Tuesday 14:00.",
+                 payload={"account": "work@example.invalid", "from": "work@example.invalid",
+                          "to": "Lead <lead@hospital.invalid>", "labels": ["SENT"], "thread": "t2", "direction": "out"})
+
+    store = Store(path, Decisions(tmp_path / "d.sqlite"))
+    with closing(store.checked_conn()) as conn:
+        listing = mail_view.list_mail(conn, life_dir=life)
+        assert [a["account"] for a in listing["accounts"]] == [
+            "personal@example.invalid", "work@example.invalid", "me@proton.invalid"
+        ]
+        by_acct = {a["account"]: a for a in listing["accounts"]}
+        assert by_acct["work@example.invalid"]["status"] == "connected"
+        assert by_acct["work@example.invalid"]["in_count"] == 1 and by_acct["work@example.invalid"]["out_count"] == 1
+        assert by_acct["me@proton.invalid"]["status"] == "pending"
+        assert by_acct["me@proton.invalid"]["provider"] == "proton-bridge"
+        assert listing["summary"]["accounts_connected"] == 2 and listing["summary"]["accounts_total"] == 3
+        assert listing["total_matching"] == 3
+
+        only_work_out = mail_view.list_mail(conn, life_dir=life, account="work@example.invalid", direction="out")
+        assert [m["subject"] for m in only_work_out["messages"]] == ["Re: Hospital demo"]
+
+        search_hit = mail_view.list_mail(conn, life_dir=life, query="Tuesday")
+        assert search_hit["total_matching"] == 2
+        assert search_hit["messages"][0]["preview"][1] == "Tuesday"
+
+        detail = mail_view.read_mail(conn, only_work_out["messages"][0]["id"], only_work_out["messages"][0]["key"], "Tuesday")
+        assert detail is not None and len(detail["thread_messages"]) == 2
+        assert [m["direction"] for m in detail["thread_messages"]] == ["in", "out"]
+        assert mail_view.read_mail(conn, only_work_out["messages"][0]["id"], "wrong-key") is None
+
+        # Synthetic / no-life mode never leaks configured pending accounts from disk
+        no_life = mail_view.list_mail(conn, life_dir=None)
+        assert {a["account"] for a in no_life["accounts"]} == {"personal@example.invalid", "work@example.invalid"}
