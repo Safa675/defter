@@ -144,6 +144,60 @@ def test_lockout(tmp_path):
     assert a.login("8.8.8.8", PW)  # başka IP etkilenmez
 
 
+def test_unconfigured_auth_rejects_everything(tmp_path, monkeypatch):
+    st = tmp_path / "durum"
+    monkeypatch.setenv("CFV_SITE_STATE", str(st))
+    a = authmod.Auth()
+    assert a.root == st and not a.configured()
+    for pw in ("", " ", PW, "x" * 2000):
+        assert a.login("1.2.3.4", pw) is None
+    assert not a.pw_file.exists()
+    assert not a.locked("1.2.3.4")
+    st.mkdir()
+    for junk in ("", "\n", "   \n"):
+        a.pw_file.write_text(junk)
+        assert not a.configured()
+        assert a.login("1.2.3.4", "") is None and a.login("1.2.3.4", PW) is None
+
+
+def test_empty_password_never_matches(tmp_path, monkeypatch):
+    monkeypatch.setenv("CFV_SITE_STATE", str(tmp_path / "durum"))
+    assert not authmod.check_hash("", authmod.make_hash(""))
+    assert not authmod.check_hash(PW, "")
+    a = authmod.Auth()
+    a.set_password(PW)
+    assert a.login("1.2.3.4", "") is None
+    a.pw_file.write_text(authmod.make_hash("") + "\n")
+    assert a.configured()
+    assert a.login("5.6.7.8", "") is None
+    assert a.login("5.6.7.8", PW) is None
+
+
+def test_unconfigured_login_rejected_over_http(store, tmp_path, monkeypatch):
+    monkeypatch.setenv("CFV_SITE_STATE", str(tmp_path / "bos-durum"))
+    app = App(store, authmod.Auth())
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+    port = httpd.server_address[1]
+    app.origins = {f"http://127.0.0.1:{port}"}
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        assert req(port, "GET", "/login")[0].status == 503
+        for pw in (PW, "", "a" * 64):
+            r, data = login(port, pw=pw)
+            assert r.status == 503 and not r.getheader("Set-Cookie") and "Şifre ayarlanmamış".encode() in data
+        hdr = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/x-www-form-urlencoded"}
+        r, _ = req(port, "POST", "/login", b"\xff\xfe%%%password", hdr)
+        assert r.status == 503 and not r.getheader("Set-Cookie")
+        assert not app.auth.pw_file.exists() and not app.auth.configured()
+    finally:
+        httpd.shutdown()
+
+
+def test_empty_password_rejected_over_http(server):
+    r, _ = login(server, pw="")
+    assert r.status == 303 and r.getheader("Location").endswith("e=1") and not r.getheader("Set-Cookie")
+
+
 # ------------------------------------------------------------------ HTTP
 @pytest.fixture
 def server(store, tmp_path):
@@ -169,6 +223,7 @@ def req(port, method, path, body=None, headers=None):
 
 PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static/d3-force.bundle.min.js",
              "/api/meta", "/api/window?from=2024-01-01&to=2024-02-01", "/api/density?from=2024-01-01&to=2024-02-01",
+             "/api/hours?from=2024-01-01&to=2024-01-03", "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01",
              "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
              "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1",
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
@@ -215,7 +270,8 @@ def test_login_flow(server):
     assert sc.startswith(authmod.COOKIE + "=")
     cookie = sc.split(";")[0]
     for p in PROTECTED[:-1]:
-        if p in ("/api/person/1", "/api/event/1", "/api/thumb/1", "/api/records/1", "/api/mail/1"):
+        if p in ("/api/person/1", "/api/event/1", "/api/thumb/1", "/api/records/1", "/api/mail/1",
+                 "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01"):
             continue
         r2, _ = req(server, "GET", p, headers={"Cookie": cookie})
         assert r2.status == 200, p
@@ -567,3 +623,57 @@ def test_connections_overview_reports_sources_and_isolates_synthetic(tmp_path):
         assert syn["summary"]["identity"] == {"configured": False, "entries": 0}
         assert syn_items["macros"]["status"] == "disconnected"
         assert [s["label"] for s in syn_items["mail"]["subitems"]] == ["personal@example.invalid"]
+
+
+def test_timeline_hours_person_strip_code_lane_and_self_filter(tmp_path):
+    import datetime as dt
+    from contextlib import closing
+
+    from cfv import db as cdb
+    from cfv.ingest import Batch
+
+    path = cdb.init_db(tmp_path / "tl.sqlite")
+    life = tmp_path / "life"
+    life.mkdir()
+    (life / "me.txt").write_text("Owner Name\nowner@example.invalid\n", encoding="utf-8")
+
+    with closing(cdb.connect(path)) as conn, conn:
+        b_gh = Batch(conn, "github", life / "github/commits.jsonl", "test")
+        b_gh.event("sha1", "commit", dt.datetime(2026, 12, 8, 10, 5, tzinfo=dt.timezone.utc),
+                   title="demo/app: Add feature", body="Add feature",
+                   payload={"sha": "sha1", "repo": "demo/app", "actor": "human", "agent": None})
+        b_gh.event("sha2", "commit", dt.datetime(2026, 12, 8, 10, 12, tzinfo=dt.timezone.utc),
+                   title="demo/app: Refactor", body="Refactor",
+                   payload={"sha": "sha2", "repo": "demo/app", "actor": "agent", "agent": "claude"})
+
+        b_mail = Batch(conn, "gmail", life / "gmail/owner/messages.jsonl", "test")
+        p_self = b_mail.person("email", "owner@example.invalid", "owner@example.invalid")
+        p_other = b_mail.person("email", "friend@example.invalid", "friend@example.invalid")
+        eid = b_mail.event("m1", "email", dt.datetime(2026, 12, 8, 11, 0, tzinfo=dt.timezone.utc),
+                           title="Ping", body="Hi", payload={"account": "owner@example.invalid", "direction": "in"})
+        b_mail.link_person(eid, p_self, "recipient")
+        b_mail.link_person(eid, p_other, "sender")
+
+    store = Store(path, Decisions(tmp_path / "d.sqlite"), life_dir=life)
+    meta = store.meta()
+    assert meta["lanes"]["code"] == 2 and meta["lanes"]["email"] == 1
+
+    dens = store.density("2026-12-07", "2026-12-09")
+    assert dens["buckets"][0]["code"] == 2 and dens["buckets"][0]["email"] == 1
+
+    # Self (me.txt) hidden from person nodes; email-only friend label shortened before '@'
+    win = store.window("2026-12-01", "2026-12-10")
+    people_nodes = [n for n in win["nodes"] if n["type"] == "person"]
+    assert [n["label"] for n in people_nodes] == ["friend"]
+
+    friend_cid = int(people_nodes[0]["id"].split(":")[1])
+    strip = store.person_strip(friend_cid, "2026-12-01", "2026-12-10")
+    assert strip is not None and strip["buckets"] == [{"d": "2026-12-08", "total": 1, "email": 1}]
+
+    hrs = store.hours("2026-12-07", "2026-12-09")
+    code_blocks = [b for b in hrs["blocks"] if b["lane"] == "code"]
+    assert len(code_blocks) == 1 and code_blocks[0]["n"] == 2
+    assert code_blocks[0]["human"] == 1 and code_blocks[0]["agent"] == 1
+
+    with pytest.raises(ValueError):
+        store.hours("2026-12-01", "2026-12-20")

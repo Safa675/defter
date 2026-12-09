@@ -31,6 +31,8 @@ from cfv.sources import calendar_ics, gmail
 from cfv.sources.contacts import e164, whatsapp_jid
 from cfv.timeutil import DEFAULT_TZ
 
+from . import github as github_source
+
 IMPORTER = "defter.life@1"
 SNIPPET = 200
 SKIP_LABELS = {"spam", "trash", "drafts", "draft"}
@@ -401,6 +403,8 @@ def ingest_life(conn, folder: Path) -> dict:
     files = sorted((folder / "calendar").glob("*.ics")) if (folder / "calendar").is_dir() else []
     if files:
         stats["calendar"] = calendar_ics.ingest(conn, files)
+    if (folder / "github" / "commits.jsonl").is_file():
+        stats["github"] = github_source.ingest(conn, folder / "github")
     return stats
 
 

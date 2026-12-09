@@ -50,6 +50,8 @@ def make_hash(pw: str) -> str:
 
 
 def check_hash(pw: str, stored: str) -> bool:
+    if not pw or not stored or not stored.strip():  # boş şifre/özet hiçbir zaman eşleşmez
+        return False
     try:
         algo, n, r, p, salt, h = stored.strip().split("$")
         if algo != "scrypt":
@@ -71,7 +73,11 @@ class Auth:
 
     # -- şifre
     def configured(self) -> bool:
-        return self.pw_file.is_file() and self.pw_file.stat().st_size > 0
+        """Yalnız dolu bir özet dosyası varsa True; boş/yalnız boşluk dosya 'ayarlanmamış' sayılır."""
+        try:
+            return self.pw_file.is_file() and bool(self._stored())
+        except OSError:
+            return False
 
     def _stored(self) -> str:
         return self.pw_file.read_text().strip()

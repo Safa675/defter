@@ -233,6 +233,8 @@ def make_handler(app: App):
             self.send(200, page, "text/html; charset=utf-8", csp=csp)
 
         def login_post(self):
+            if not app.auth.configured():
+                return self.send(503, NOT_CONFIGURED.encode(), "text/html; charset=utf-8")
             ip = self.client_ip()
             if app.auth.locked(ip):
                 return self.redirect("/login?e=2")
@@ -260,6 +262,12 @@ def make_handler(app: App):
                 return self.json(s.meta())
             if path == "/api/density":
                 return self.json(s.density(*self.range(q), q.get("step") if q.get("step") in ("day", "week", "month") else None))
+            if path == "/api/hours":
+                return self.json(s.hours(*self.range(q)))
+            if path == "/api/person-strip":
+                step = q.get("step") if q.get("step") in ("day", "week", "month") else None
+                res = s.person_strip(int(q["id"]), *self.range(q), step)
+                return self.json(res) if res else self.json({"error": "yok"}, 404)
             if path == "/api/window":
                 return self.json(s.window(*self.range(q)))
             if path == "/api/photos":

@@ -218,6 +218,7 @@ def embed(path: Path, embedder: Embedder | None = None, model: str | None = None
             with conn:
                 pruned = conn.execute("DELETE FROM embedding WHERE hash NOT IN (SELECT hash FROM passage)").rowcount
             total = conn.execute("SELECT count(*) FROM passage").fetchone()[0]
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return {"model": model, "embedded": len(items), "remaining": remaining, "pruned": pruned, "passages": total}
 
 
@@ -240,6 +241,7 @@ def copy_vectors(source: Path, path: Path) -> int:
                     "INSERT OR IGNORE INTO embedding SELECT o.hash, o.model, o.vector FROM other.embedding o "
                     "WHERE o.hash IN (SELECT hash FROM passage)").rowcount
             conn.execute("DETACH DATABASE other")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return copied
 
 

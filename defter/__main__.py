@@ -9,6 +9,7 @@ from pathlib import Path
 from .changes import DeltaResult, delta
 from .maintenance import run
 from .box import LOCKED_MESSAGE, export_box, is_locked, make_locked_stub
+from .github import sync as github_sync
 from .life import unpack_takeout
 from .mail import sync as mail_sync
 from .recall import RecallResult, copy_vectors, embed, export_vectors, recall
@@ -129,7 +130,7 @@ def serve(db: Path):
 def main():
     parser = argparse.ArgumentParser(description="Defter: CFV timeline and second-brain memory")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("load", "serve", "refresh", "embed", "copy-vectors", "export-vectors", "export-box", "locked-stub", "life-unpack", "mail-sync", "recall", "read", "delta"):
+    for command in ("load", "serve", "refresh", "embed", "copy-vectors", "export-vectors", "export-box", "locked-stub", "life-unpack", "mail-sync", "github-sync", "recall", "read", "delta"):
         child = commands.add_parser(command)
         child.add_argument("--db", type=Path, default=DEFAULT_DB)
         if command == "export-vectors":
@@ -141,6 +142,10 @@ def main():
             child.add_argument("--with-life", action="store_true", help="Keep mail, WhatsApp, calendar and contacts too")
         if command == "mail-sync":
             child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder (gmail/accounts)")
+        if command == "github-sync":
+            child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder (github/commits.jsonl)")
+            child.add_argument("--no-github", action="store_true", help="Skip GitHub API, scan local git repos only")
+            child.add_argument("--no-local", action="store_true", help="Skip local git repos, query GitHub API only")
         if command == "life-unpack":
             child.add_argument("zips", type=Path, nargs="+", help="Google Takeout zip files")
             child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder to fill")
@@ -195,6 +200,12 @@ def main():
         if args.command == "mail-sync":
             for label, outcome in mail_sync(args.life).items():
                 print(f"{label}: {outcome}")
+            return
+        if args.command == "github-sync":
+            print(json.dumps(
+                github_sync(args.life, include_github=not args.no_github, include_local=not args.no_local),
+                ensure_ascii=False,
+            ))
             return
         if args.command == "life-unpack":
             print(f"Unpacked into {args.life}: {unpack_takeout(args.zips, args.life)}")

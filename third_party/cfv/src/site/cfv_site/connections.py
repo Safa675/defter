@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import json
 import sqlite3
 from pathlib import Path
 
@@ -320,6 +321,79 @@ def _ai_chats_item(conn: sqlite3.Connection) -> dict:
     }
 
 
+def _github_item(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
+    st = _event_stats(conn, "e.kind = 'commit'")
+    state_path = (life_dir / "github" / "state.json") if life_dir else None
+    last_sync = None
+    login = None
+    if state_path and state_path.is_file():
+        try:
+            raw = json.loads(state_path.read_text(encoding="utf-8"))
+            last_sync = raw.get("last_sync")
+            login = raw.get("login")
+        except (OSError, ValueError):
+            pass
+
+    repos = conn.execute(
+        """SELECT COALESCE(json_extract(payload, '$.repo'), 'git') AS repo,
+                  COUNT(*) AS n,
+                  SUM(CASE WHEN json_extract(payload, '$.actor') = 'agent' THEN 1 ELSE 0 END) AS agent_n,
+                  MIN(local_date) AS first_day,
+                  MAX(local_date) AS last_day
+           FROM event
+           WHERE kind = 'commit'
+           GROUP BY repo
+           ORDER BY n DESC, repo ASC"""
+    ).fetchall()
+    total_repos = len(repos)
+    agent_total = sum(int(r["agent_n"] or 0) for r in repos)
+    human_total = max(0, st["count"] - agent_total)
+
+    subitems = []
+    for r in repos[:5]:
+        n = int(r["n"] or 0)
+        an = int(r["agent_n"] or 0)
+        meta_bits = []
+        if an:
+            meta_bits.append(f"{n - an} insan · {an} ajan")
+        if r["first_day"] and r["last_day"]:
+            meta_bits.append(f"{r['first_day']} → {r['last_day']}")
+        subitems.append({
+            "label": str(r["repo"]),
+            "value": f"{n:,}".replace(",", ".") + " commit",
+            "status": "connected",
+            "meta": " · ".join(meta_bits) if meta_bits else None,
+        })
+
+    status = "connected" if st["count"] > 0 else ("pending" if last_sync else "disconnected")
+    if st["count"] > 0:
+        parts = [f"{total_repos} depo", f"{human_total:,} insan · {agent_total:,} ajan".replace(",", ".")]
+        if login:
+            parts.insert(0, f"@{login}")
+        detail = " · ".join(parts)
+    else:
+        detail = "GitHub ve yerel git commit'leri henüz bağlanmadı"
+
+    return {
+        "id": "github",
+        "name": "GitHub & Git Commit'leri",
+        "status": status,
+        "count": st["count"],
+        "unit": "commit",
+        "first": st["first"],
+        "last": st["last"],
+        "updated_at": last_sync or st["updated_at"],
+        "detail": detail,
+        "tab": "tl" if st["count"] else None,
+        "filter": None,
+        "subitems": subitems,
+        "setup": None if st["count"] > 0 else (
+            "defter github-sync --life data/private/life çalıştırıp defter refresh --life ile "
+            "GitHub ve yerel git commit'lerinizi zaman çizgisine ekleyin."
+        ),
+    }
+
+
 def _embeddings_item(emb: dict) -> dict:
     passages, embedded, model, pct = emb["passages"], emb["embedded"], emb["model"], emb["pct"]
     if passages > 0 and embedded >= passages:
@@ -486,6 +560,7 @@ def overview(
             "items": [
                 _notes_item(conn, tables),
                 _ai_chats_item(conn),
+                _github_item(conn, eff_life),
                 _embeddings_item(emb),
             ],
         },

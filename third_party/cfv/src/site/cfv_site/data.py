@@ -22,14 +22,34 @@ from cfv_site import match
 from cfv_site.decisions import Decisions, ordered
 
 PHOTO_KINDS = ("photo", "video")
-# Defter'in kayıtları (brain_*): kürate notlar "note" katmanına, sohbet arşivi "convo" katmanına düşer.
+# Defter'in kayıtları (brain_* + commit): kürate notlar "note", sohbet arşivi "convo", git commit'leri "code" şeridine düşer.
 DENSITY_KINDS = {"photo": "photo", "video": "photo", "whatsapp": "whatsapp", "calendar": "calendar",
-                 "note": "note", "email": "email", "brain_note": "note",
+                 "note": "note", "email": "email", "commit": "code", "brain_note": "note",
                  "brain_conversation": "convo", "brain_session": "convo"}
 EVENT_BODY_LIMIT = 12000  # panelde gösterilen en çok karakter; sohbetler yüzlerce KB olabilir
 # kişinin o dönemdeki ağırlığı: bir ortak etkinlik ≈ 15 mesaj
 WEIGHT = {"whatsapp": 1, "email": 2, "photo": 4, "video": 4, "note": 3, "calendar": 15}
 MAX = {"person": 45, "calendar": 45, "photos": 45, "note": 20, "chat": 12, "convo": 20}
+
+
+def _read_self_identities(life_dir: Path | None) -> tuple[set[str], set[str]]:
+    """Read optional me.txt entries so the owner's own person node does not clutter the timeline."""
+    if life_dir is None:
+        return set(), set()
+    me = life_dir / "me.txt"
+    if not me.is_file():
+        return set(), set()
+    raw: set[str] = set()
+    norms: set[str] = set()
+    for ln in me.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        raw.add(s.lower())
+        n = match.norm_name(s)
+        if n:
+            norms.add(n)
+    return raw, norms
 
 
 def open_ro(path: Path) -> sqlite3.Connection:
@@ -77,7 +97,7 @@ def step_for(span_days: int) -> str:
 class Model:
     """Bir DB anlık görüntüsü + karar sürümü için hesaplanmış her şey."""
 
-    def __init__(self, conn: sqlite3.Connection, decisions: Decisions):
+    def __init__(self, conn: sqlite3.Connection, decisions: Decisions, life_dir: Path | None = None):
         self.aliases = match.load_aliases(conn)
         self.candidates = match.read_candidates(conn, self.aliases)
         self.effective = decisions.effective()
@@ -98,6 +118,21 @@ class Model:
         self.canon_of_key = {k: root_canon[root] for k, root in self.group_of.items()}
         self.root_of_canon = {c: root for root, c in root_canon.items()}
 
+        self.synthetic = bool(conn.execute(
+            "SELECT 1 FROM meta WHERE key = 'synthetic' AND value = '1'").fetchone())
+        self.self_cids: set[int] = set()
+        if not self.synthetic:
+            self_raw, self_norms = _read_self_identities(life_dir)
+            if self_raw or self_norms:
+                for cid, keys in self.members.items():
+                    for k in keys:
+                        al = self.aliases[k]
+                        if (k[1].lower() in self_raw
+                                or (al.name and al.name.lower() in self_raw)
+                                or (al.norm and al.norm in self_norms)):
+                            self.self_cids.add(cid)
+                            break
+
         # kişi × gün × tür sayımı (tek tarama)
         self.pday: dict[int, list[tuple[str, str, int]]] = defaultdict(list)
         for pid, day, kind, n in conn.execute(
@@ -111,6 +146,7 @@ class Model:
         # gün × tür yoğunluğu
         self.days: list[str] = []
         self.dens: list[dict[str, int]] = []
+        self.lane_totals: dict[str, int] = defaultdict(int)
         cur = None
         for day, kind, n in conn.execute(
                 "SELECT local_date, kind, count(*) FROM event GROUP BY 1, 2 ORDER BY 1"):
@@ -122,6 +158,7 @@ class Model:
                 self.dens.append(defaultdict(int))
                 cur = day
             self.dens[-1][k] += n
+            self.lane_totals[k] += n
 
         # grup sohbetleri: sohbet × gün mesaj sayısı + üyeler
         self.chat_day: dict[str, list[tuple[str, int]]] = defaultdict(list)
@@ -141,8 +178,6 @@ class Model:
             cid = self.canon_of_person.get(pid)
             if cid is not None:
                 self.chat_members[chat][cid] += n
-        self.synthetic = bool(conn.execute(
-            "SELECT 1 FROM meta WHERE key = 'synthetic' AND value = '1'").fetchone())
 
     # -- yardımcılar
     def person_ids(self, cid: int) -> list[int]:
@@ -160,11 +195,12 @@ class NotSynthetic(RuntimeError):
 
 class Store:
     def __init__(self, db_path: Path | None = None, decisions: Decisions | None = None,
-                 require_synthetic: bool | None = None):
+                 require_synthetic: bool | None = None, life_dir: Path | None = None):
         if require_synthetic is None:
             require_synthetic = os.environ.get("CFV_SITE_REQUIRE_SYNTHETIC") == "1"
         self.require_synthetic = require_synthetic
         self.db_path = db_path or db.default_db_path()
+        self.life_dir = life_dir if life_dir is not None else (None if require_synthetic else db.data_dir() / "life")
         self.decisions = decisions or Decisions()
         self._lock = threading.Lock()
         self._model: Model | None = None
@@ -187,7 +223,15 @@ class Store:
         return conn
 
     def model(self) -> Model:
-        key = (_db_sig(self.db_path), self.decisions.version)
+        me_path = (self.life_dir / "me.txt") if self.life_dir else None
+        me_sig = None
+        if me_path is not None:
+            try:
+                st = me_path.stat()
+                me_sig = (st.st_mtime_ns, st.st_size)
+            except FileNotFoundError:
+                me_sig = None
+        key = (_db_sig(self.db_path), self.decisions.version, me_sig)
         with self._lock:
             if self._model is None or key != self._key:
                 with self.conn() as c:
@@ -195,7 +239,7 @@ class Store:
                             "SELECT 1 FROM meta WHERE key = 'synthetic' AND value = '1'").fetchone():
                         self._model = None
                         raise NotSynthetic(str(self.db_path))
-                    self._model = Model(c, self.decisions)
+                    self._model = Model(c, self.decisions, life_dir=self.life_dir)
                 self._key = key
             return self._model
 
@@ -204,7 +248,90 @@ class Store:
         m = self.model()
         pending = sum(1 for x in self.grouped_candidates(m) if x["status"] == "pending")
         return {"first": m.days[0] if m.days else None, "last": m.days[-1] if m.days else None,
-                "synthetic": m.synthetic, "people": len(m.members), "pending_matches": pending}
+                "synthetic": m.synthetic, "people": len(m.members), "pending_matches": pending,
+                "lanes": dict(m.lane_totals)}
+
+    def person_strip(self, cid: int, d0: str, d1: str, step: str | None = None) -> dict | None:
+        """Timeline strip for a single pinned person over [d0, d1]."""
+        m = self.model()
+        if cid not in m.members:
+            return None
+        span = (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
+        step = step or ("day" if span <= 400 else "week")
+        out: dict[str, dict[str, int]] = {}
+        for day, kind, n in m.person_rows(cid, d0, d1):
+            b = out.setdefault(bucket_of(day, step), defaultdict(int))
+            b["total"] += n
+            dk = DENSITY_KINDS.get(kind, kind)
+            b[dk] += n
+        return {"id": cid, "name": m.name[cid], "step": step,
+                "buckets": [{"d": d, **v} for d, v in sorted(out.items())]}
+
+    def hours(self, d0: str, d1: str) -> dict:
+        """Minute/hour blocks for zoomed-in timelines (<= 5 days)."""
+        span = (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
+        if span > 5:
+            raise ValueError("hours range too wide")
+        slot_ms = 15 * 60 * 1000
+        grouped: dict[tuple[str, int], dict] = {}
+        blocks: list[dict] = []
+        with self.conn() as c:
+            rows = c.execute(
+                """SELECT id, kind, title, start_utc, end_utc, local_date, time_quality, payload
+                   FROM event
+                   WHERE kind != 'dream' AND local_date BETWEEN ? AND ?
+                   ORDER BY start_utc ASC, id ASC LIMIT 6000""",
+                (d0, d1),
+            ).fetchall()
+        for r in rows:
+            lane = DENSITY_KINDS.get(r["kind"])
+            if not lane or not r["start_utc"]:
+                continue
+            try:
+                st = dt.datetime.fromisoformat(r["start_utc"].replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if st.tzinfo is None:
+                st = st.replace(tzinfo=dt.timezone.utc)
+            t0 = int(st.timestamp() * 1000)
+            if lane in ("calendar", "note", "convo"):
+                t1 = t0 + slot_ms
+                if r["end_utc"]:
+                    try:
+                        en = dt.datetime.fromisoformat(r["end_utc"].replace("Z", "+00:00"))
+                        if en.tzinfo is None:
+                            en = en.replace(tzinfo=dt.timezone.utc)
+                        t1 = max(t0 + slot_ms, int(en.timestamp() * 1000))
+                    except ValueError:
+                        pass
+                blocks.append({
+                    "lane": lane, "t0": t0, "t1": t1, "n": 1, "day": r["local_date"],
+                    "label": (r["title"] or "")[:80], "eid": r["id"], "kind": r["kind"],
+                    "allday": r["time_quality"] == "day",
+                })
+                continue
+            slot = (t0 // slot_ms) * slot_ms
+            key = (lane, slot)
+            item = grouped.get(key)
+            if item is None:
+                item = {
+                    "lane": lane, "t0": slot, "t1": slot + slot_ms, "n": 0, "day": r["local_date"],
+                    "label": (r["title"] or "")[:80],
+                }
+                if lane == "code":
+                    item["human"] = 0
+                    item["agent"] = 0
+                grouped[key] = item
+            item["n"] += 1
+            if lane == "code":
+                payload = json.loads(r["payload"] or "{}")
+                if payload.get("actor") == "agent":
+                    item["agent"] += 1
+                else:
+                    item["human"] += 1
+        blocks.extend(grouped.values())
+        blocks.sort(key=lambda b: (b["t0"], b["lane"]))
+        return {"from": d0, "to": d1, "blocks": blocks}
 
     def density(self, d0: str, d1: str, step: str | None = None) -> dict:
         m = self.model()
@@ -227,6 +354,8 @@ class Store:
         # -- kişiler
         scored = []
         for cid in m.pday:
+            if cid in m.self_cids:
+                continue
             rows = m.person_rows(cid, d0, d1)
             if not rows:
                 continue
@@ -242,7 +371,9 @@ class Store:
         shown = {}
         for w, cid, tmean, counts, first, last in scored[:MAX["person"]]:
             shown[cid] = True
-            nodes.append({"id": f"p:{cid}", "type": "person", "label": m.name[cid], "w": round(w, 1),
+            raw_label = m.name[cid]
+            label = raw_label.split("@", 1)[0] if ("@" in raw_label and " " not in raw_label) else raw_label
+            nodes.append({"id": f"p:{cid}", "type": "person", "label": label, "w": round(w, 1),
                           "t": dt.date.fromordinal(round(tmean)).isoformat(), "t0": first, "t1": last,
                           "counts": dict(counts)})
 

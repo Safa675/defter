@@ -28,14 +28,26 @@ const TYPES = {
   convo:    { label: 'Sohbet', color: '--convo',    band: -2.5, r: [3, 8] },  // Defter'in sohbet arşivi
 };
 const SRC = { contacts: 'Rehber', whatsapp: 'WhatsApp', 'iphone-photos': 'Fotoğraflar', email: 'E-posta' };
-const KIND_TOT = { whatsapp: 'mesaj', photo: 'foto', video: 'video', calendar: 'etkinlik', note: 'not', convo: 'sohbet', email: 'e-posta' };
+const KIND_TOT = { whatsapp: 'mesaj', photo: 'foto', video: 'video', calendar: 'etkinlik', note: 'not', convo: 'sohbet', email: 'e-posta', commit: 'commit' };
+const LANES = [
+  { key: 'code',     label: 'Kod',     unit: 'commit',   color: 'code' },
+  { key: 'email',    label: 'E-posta', unit: 'e-posta',  color: 'email' },
+  { key: 'whatsapp', label: 'Mesaj',   unit: 'mesaj',    color: 'chat' },
+  { key: 'convo',    label: 'Sohbet',  unit: 'sohbet',   color: 'convo' },
+  { key: 'note',     label: 'Not',     unit: 'not',      color: 'note' },
+  { key: 'photo',    label: 'Foto',    unit: 'foto',     color: 'photos' },
+  { key: 'calendar', label: 'Takvim',  unit: 'etkinlik', color: 'calendar' },
+];
+const PIN_COLORS = ['pin1', 'pin2', 'pin3'];
+const HOUR_SPAN_DAYS = 3.2;
 const totalsText = t => Object.entries(t || {}).filter(([, n]) => n).sort((a, b) => b[1] - a[1])
   .map(([k, n]) => `${fmtN(n)} ${KIND_TOT[k] || k}`).join(' · ');
 
 // ------------------------------------------------------------------ durum
 const S = {
   meta: null, t0: 0, t1: 1, W: 0, H: 0, dpr: 1,
-  nodes: new Map(), links: [], density: { step: 'day', buckets: [] },
+  nodes: new Map(), links: [], density: { step: 'day', buckets: [] }, hours: null,
+  pinned: [], cursor: null, hourHits: [],
   hidden: new Set(), hover: null, selected: null, seq: 0, colors: {}, thumbs: new Map(),
 };
 const cv = $('#cv'), ctx = cv.getContext('2d');
@@ -44,6 +56,33 @@ const xOf = t => (t - S.t0) / (S.t1 - S.t0) * S.W;
 const tOf = x => S.t0 + x / S.W * (S.t1 - S.t0);
 const bandGap = () => Math.max(46, S.H * 0.13);
 
+function activeLanes() {
+  const totals = S.meta?.lanes || {};
+  const present = new Set(Object.entries(totals).filter(([, n]) => n > 0).map(([k]) => k));
+  for (const b of S.density.buckets || []) {
+    for (const ln of LANES) if (b[ln.key]) present.add(ln.key);
+  }
+  const out = LANES.filter(ln => present.has(ln.key));
+  return out.length ? out : LANES.slice(0, 3);
+}
+
+function stripMetrics() {
+  const ay = axisY();
+  const lanes = activeLanes();
+  const laneH = 11, laneGap = 2, pitch = laneH + laneGap;
+  const mainH = lanes.length * pitch;
+  const topY = ay - Math.round(mainH / 2);
+  const axisLineY = topY + mainH + 3;
+  const tickLabelY = axisLineY + 7;
+  const pinTopY = tickLabelY + 18;
+  const pinH = S.pinned.length ? S.pinned.length * pitch + 4 : 0;
+  return {
+    ay, lanes, laneH, laneGap, pitch, topY, axisLineY, tickLabelY, pinTopY, pinH,
+    clearTop: (ay - topY) + 14,
+    clearBot: (pinTopY + pinH - ay) + 14,
+  };
+}
+
 // ------------------------------------------------------------------ kuvvetler
 const sim = d3.forceSimulation([])
   .alphaDecay(0.035).velocityDecay(0.38)
@@ -51,7 +90,7 @@ const sim = d3.forceSimulation([])
   .force('collide', d3.forceCollide(d => d.r + 3).iterations(2))
   .force('link', d3.forceLink([]).id(d => d.id).distance(46).strength(l => l.k === 'member' ? 0.008 : 0.02))
   .force('anchor', alpha => {
-    const ay = axisY(), g = bandGap();
+    const ay = axisY(), g = bandGap(), sm = stripMetrics();
     for (const d of sim.nodes()) {
       const tx = xOf(d.tt);
       const kx = d.type === 'person' || d.type === 'chat' ? 0.07 : 0.16;
@@ -61,10 +100,10 @@ const sim = d3.forceSimulation([])
       // ekran içinde kal
       if (d.y < d.r + 6) d.vy += (d.r + 6 - d.y) * 0.5;
       if (d.y > S.H - d.r - 24) d.vy -= (d.y - (S.H - d.r - 24)) * 0.5;
-      // çizginin kendi tarafında kal
-      const gap = 44 + d.r;  // eksen + yoğunluk şeridi + tarih etiketleri boş kalsın
-      if (d.band < 0 && d.y > ay - gap) d.vy -= (d.y - (ay - gap)) * 0.5;
-      if (d.band > 0 && d.y < ay + gap + 14) d.vy += ((ay + gap + 14) - d.y) * 0.5;
+      // şerit kümesinin kendi tarafında kal
+      const gapT = sm.clearTop + d.r, gapB = sm.clearBot + d.r;
+      if (d.band < 0 && d.y > ay - gapT) d.vy -= (d.y - (ay - gapT)) * 0.5;
+      if (d.band > 0 && d.y < ay + gapB) d.vy += ((ay + gapB) - d.y) * 0.5;
     }
   })
   .on('tick', draw);
@@ -72,7 +111,7 @@ const sim = d3.forceSimulation([])
 // ------------------------------------------------------------------ görünüm
 function setView(t0, t1, keepNodes = true) {
   const first = toT(S.meta.first) - 60 * DAY, last = toT(S.meta.last) + 60 * DAY;
-  let span = Math.min(Math.max(t1 - t0, 4 * DAY), (last - first) * 1.15);
+  let span = Math.min(Math.max(t1 - t0, 0.5 * DAY), (last - first) * 1.15);
   let c = (t0 + t1) / 2;
   c = Math.min(Math.max(c, first + span * 0.2), last - span * 0.2);
   const n0 = c - span / 2, n1 = c + span / 2;
@@ -84,7 +123,8 @@ function setView(t0, t1, keepNodes = true) {
   }
   S.t0 = n0; S.t1 = n1;
   try { history.replaceState(null, '', `#${toD(n0)}..${toD(n1)}`); } catch (e) { /* yok say */ }
-  $('#span').textContent = `${fmtD(toD(n0))} – ${fmtD(toD(n1))}`;
+  const spanDays = (n1 - n0) / DAY;
+  $('#span').textContent = `${fmtD(toD(n0))} – ${fmtD(toD(n1))}${spanDays <= HOUR_SPAN_DAYS ? ' · saat düzeyi' : ''}`;
   scheduleFetch();
   draw();
 }
@@ -93,14 +133,32 @@ let fetchTimer = 0;
 function scheduleFetch() { clearTimeout(fetchTimer); fetchTimer = setTimeout(fetchWindow, 160); }
 
 async function fetchWindow() {
-  const span = S.t1 - S.t0, seq = ++S.seq;
+  const span = S.t1 - S.t0, spanDays = span / DAY, seq = ++S.seq;
   const d0 = toD(S.t0 - span * 0.12), d1 = toD(S.t1 + span * 0.12);
-  const [w, dens] = await Promise.all([
+  const dens0 = toD(S.t0 - span), dens1 = toD(S.t1 + span);
+  const reqs = [
     api(`/api/window?from=${d0}&to=${d1}`),
-    api(`/api/density?from=${toD(S.t0 - span)}&to=${toD(S.t1 + span)}`),
-  ]);
+    api(`/api/density?from=${dens0}&to=${dens1}`),
+  ];
+  const wantHours = spanDays <= HOUR_SPAN_DAYS;
+  if (wantHours) {
+    const hd0 = toD(S.t0 - 0.25 * DAY), hd1 = toD(S.t1 + 0.25 * DAY);
+    reqs.push(api(`/api/hours?from=${hd0}&to=${hd1}`).catch(() => null));
+  } else {
+    reqs.push(Promise.resolve(null));
+  }
+  const pinIds = S.pinned.map(p => p.id);
+  for (const pid of pinIds) {
+    reqs.push(api(`/api/person-strip?id=${pid}&from=${dens0}&to=${dens1}`).catch(() => null));
+  }
+  const [w, dens, hrs, ...pinRes] = await Promise.all(reqs);
   if (seq !== S.seq) return;  // daha yeni istek var
   S.density = dens;
+  S.hours = wantHours ? hrs : null;
+  for (let i = 0; i < pinIds.length; i++) {
+    const p = S.pinned.find(x => x.id === pinIds[i]);
+    if (p && pinRes[i]) { p.buckets = pinRes[i].buckets || []; p.step = pinRes[i].step || dens.step; }
+  }
   mergeData(w);
 }
 
@@ -156,6 +214,18 @@ function draw() {
 function ticks() {
   const span = (S.t1 - S.t0) / DAY, out = [];
   const d0 = new Date(S.t0), d1 = new Date(S.t1);
+  if (span <= HOUR_SPAN_DAYS) {
+    const stepH = span <= 1.2 ? 3 : 6;
+    const start = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), 0, 0, 0, 0);
+    for (let t = start.getTime(); t <= S.t1 + stepH * 3600e3; t += stepH * 3600e3) {
+      const x = new Date(t);
+      const h = x.getHours();
+      const major = h === 0;
+      const label = major ? `${x.getDate()} ${MONTHS[x.getMonth()]}` : `${String(h).padStart(2, '0')}:00`;
+      out.push({ t, label, major });
+    }
+    return out;
+  }
   if (span > 1500) {
     for (let y = d0.getUTCFullYear(); y <= d1.getUTCFullYear() + 1; y++) out.push({ t: Date.UTC(y, 0, 1), label: String(y), major: true });
   } else if (span > 200) {
@@ -194,64 +264,159 @@ function thumb(mid) {
   return img.complete && img.naturalWidth ? img : null;
 }
 
+function drawLanePill(label, y, laneH, col) {
+  ctx.font = '600 10px system-ui, sans-serif';
+  const tw = ctx.measureText(label).width;
+  const pw = tw + 16;
+  ctx.fillStyle = 'rgba(23,24,28,0.84)';
+  roundRect(6, y, pw, laneH, 3);
+  ctx.fill();
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.arc(12, y + laneH / 2, 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = S.colors.text;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, 18, y + laneH / 2 + 0.5);
+}
+
 function paint() {
-  const { W, H } = S, ay = axisY(), C = S.colors;
+  const { W, H } = S, C = S.colors, sm = stripMetrics();
+  const spanDays = (S.t1 - S.t0) / DAY;
+  const hourMode = spanDays <= HOUR_SPAN_DAYS && S.hours;
+  S.hourHits = [];
   ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
 
-  // yoğunluk şeridi: üstte mesaj, altta foto
-  const bs = S.density.buckets;
-  if (bs.length) {
+  // çok şeritli ısı şeritleri (veya ≤3,2 günde saat blokları)
+  const bs = S.density.buckets || [];
+  for (let i = 0; i < sm.lanes.length; i++) {
+    const y = sm.topY + i * sm.pitch;
+    ctx.fillStyle = 'rgba(255,255,255,0.025)';
+    ctx.fillRect(0, y, W, sm.laneH);
+  }
+  if (hourMode) {
+    const laneIdx = Object.fromEntries(sm.lanes.map((ln, idx) => [ln.key, idx]));
+    for (const blk of S.hours.blocks || []) {
+      const idx = laneIdx[blk.lane];
+      if (idx == null) continue;
+      const x0 = xOf(blk.t0), x1 = Math.max(x0 + 4, xOf(blk.t1));
+      if (x1 < 0 || x0 > W) continue;
+      const y = sm.topY + idx * sm.pitch;
+      const col = C[sm.lanes[idx].color];
+      const alpha = Math.min(1, 0.35 + 0.65 * Math.log1p(blk.n) / Math.log1p(12));
+      ctx.fillStyle = hexA(col, alpha);
+      roundRect(x0, y + 0.5, x1 - x0, sm.laneH - 1, 2);
+      ctx.fill();
+      S.hourHits.push({ x0, x1, y0: y, y1: y + sm.laneH, block: blk });
+    }
+    const now = Date.now();
+    if (now >= S.t0 && now <= S.t1) {
+      const nx = xOf(now);
+      ctx.strokeStyle = C.accent; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(nx, sm.topY - 4); ctx.lineTo(nx, sm.axisLineY + 6); ctx.stroke();
+    }
+  } else if (bs.length) {
     const stepMs = (S.density.step === 'week' ? 7 : 1) * DAY;
-    const bw = Math.max(1, xOf(S.t0 + stepMs) - xOf(S.t0) - (stepMs / (S.t1 - S.t0) * W > 4 ? 1 : 0));
-    let mw = 1, mp = 1, mc = 1, mn = 1;
+    const bw = Math.max(1.5, xOf(S.t0 + stepMs) - xOf(S.t0) - (stepMs / (S.t1 - S.t0) * W > 4 ? 1 : 0));
+    const maxOf = {};
+    for (const ln of sm.lanes) maxOf[ln.key] = 1;
     for (const b of bs) {
-      mw = Math.max(mw, b.whatsapp || 0); mp = Math.max(mp, b.photo || 0);
-      mc = Math.max(mc, b.convo || 0); mn = Math.max(mn, b.note || 0);
+      for (const ln of sm.lanes) if (b[ln.key]) maxOf[ln.key] = Math.max(maxOf[ln.key], b[ln.key]);
     }
-    for (const b of bs) {
-      const x = xOf(Date.parse(b.d + 'T00:00:00Z'));
-      if (x + bw < 0 || x > W) continue;
-      if (b.convo) { ctx.fillStyle = C.convoA; const h = Math.sqrt(b.convo / mc) * 34; ctx.fillRect(x, ay - 2 - h, bw, h); }
-      if (b.note) { ctx.fillStyle = C.noteA; const h = Math.sqrt(b.note / mn) * 34; ctx.fillRect(x, ay + 2, bw, h); }
-      if (b.whatsapp) { ctx.fillStyle = C.chatA; const h = Math.sqrt(b.whatsapp / mw) * 34; ctx.fillRect(x, ay - 2 - h, bw, h); }
-      if (b.photo) { ctx.fillStyle = C.photosA; const h = Math.sqrt(b.photo / mp) * 34; ctx.fillRect(x, ay + 2, bw, h); }
+    for (let i = 0; i < sm.lanes.length; i++) {
+      const ln = sm.lanes[i], y = sm.topY + i * sm.pitch, col = C[ln.color], mx = Math.log1p(maxOf[ln.key]);
+      for (const b of bs) {
+        const v = b[ln.key];
+        if (!v) continue;
+        const x = xOf(Date.parse(b.d + 'T00:00:00Z'));
+        if (x + bw < 0 || x > W) continue;
+        const alpha = 0.22 + 0.78 * (Math.log1p(v) / (mx || 1));
+        ctx.fillStyle = hexA(col, alpha);
+        ctx.fillRect(x, y, bw, sm.laneH);
+      }
     }
+  }
+  for (let i = 0; i < sm.lanes.length; i++) {
+    drawLanePill(sm.lanes[i].label, sm.topY + i * sm.pitch, sm.laneH, C[sm.lanes[i].color]);
   }
 
   // eksen + işaretler
-  ctx.strokeStyle = C.line2; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(W, ay); ctx.stroke();
-  ctx.font = '11.5px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.strokeStyle = C.line2; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(0, sm.axisLineY); ctx.lineTo(W, sm.axisLineY); ctx.stroke();
+  ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  let lastTickRight = -1e9;
   for (const tk of ticks()) {
     const x = xOf(tk.t);
     if (x < -40 || x > W + 40) continue;
     ctx.strokeStyle = tk.major ? C.line2 : C.line; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x + .5, ay - (tk.major ? 7 : 4)); ctx.lineTo(x + .5, ay + (tk.major ? 7 : 4)); ctx.stroke();
-    ctx.fillStyle = tk.major ? C.text : C.muted;
-    ctx.fillText(tk.label, x, ay + 40);
+    ctx.beginPath(); ctx.moveTo(x + .5, sm.axisLineY - (tk.major ? 4 : 2)); ctx.lineTo(x + .5, sm.axisLineY + (tk.major ? 5 : 3)); ctx.stroke();
+    const lw = ctx.measureText(tk.label).width;
+    if (x - lw / 2 > lastTickRight + 6) {
+      ctx.fillStyle = tk.major ? C.text : C.muted;
+      ctx.fillText(tk.label, x, sm.tickLabelY);
+      lastTickRight = x + lw / 2;
+    }
+  }
+
+  // iğneli kişi şeritleri (iz şeridi, en çok 3)
+  if (S.pinned.length) {
+    for (let i = 0; i < S.pinned.length; i++) {
+      const p = S.pinned[i], y = sm.pinTopY + i * sm.pitch, col = C[p.color];
+      ctx.fillStyle = 'rgba(255,255,255,0.025)';
+      ctx.fillRect(0, y, W, sm.laneH);
+      const pbs = p.buckets || [];
+      if (pbs.length) {
+        const pStepMs = ((p.step || S.density.step) === 'week' ? 7 : 1) * DAY;
+        const pbw = Math.max(2, xOf(S.t0 + pStepMs) - xOf(S.t0) - (pStepMs / (S.t1 - S.t0) * W > 4 ? 1 : 0));
+        let mx = 1;
+        for (const b of pbs) mx = Math.max(mx, b.total || 0);
+        const lm = Math.log1p(mx);
+        for (const b of pbs) {
+          if (!b.total) continue;
+          const x = xOf(Date.parse(b.d + 'T00:00:00Z'));
+          if (x + pbw < 0 || x > W) continue;
+          ctx.fillStyle = hexA(col, 0.25 + 0.75 * (Math.log1p(b.total) / (lm || 1)));
+          ctx.fillRect(x, y, pbw, sm.laneH);
+        }
+      }
+      const shortName = p.name.length > 18 ? p.name.slice(0, 17) + '…' : p.name;
+      drawLanePill(shortName, y, sm.laneH, col);
+    }
+  }
+
+  // çapraz imleç (boş şerit üzerinde gezinirken)
+  if (S.cursor && !S.hover && !drag) {
+    ctx.strokeStyle = hexA(C.text, 0.26); ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(S.cursor.x + .5, sm.topY - 6);
+    ctx.lineTo(S.cursor.x + .5, sm.pinTopY + sm.pinH + 4);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   const focus = S.hover || S.selected;
   const near = focus ? (S.adj?.get(focus.id) || new Set()) : null;
+  const pinnedNodeIds = new Set(S.pinned.map(p => 'p:' + p.id));
   const lit = d => !focus || d === focus || near.has(d.id);
 
   // seçili/üzerindeki düğümün zamanı: çizgiye ince sap
   if (focus) {
     for (const d of [focus, ...[...near].map(id => S.nodes.get(id)).filter(Boolean)]) {
       ctx.strokeStyle = C[d.type + 'A']; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
-      ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(xOf(d.tt), ay); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(xOf(d.tt), sm.axisLineY); ctx.stroke();
       ctx.setLineDash([]);
     }
   }
 
-  // bağlar
+  // bağlar: yalnız odak / seçili / iğneli düğüm için (spagetti yok)
   for (const l of S.links) {
     const a = l.source, b = l.target;
     if (typeof a !== 'object') continue;
     const on = focus && (a === focus || b === focus);
-    ctx.strokeStyle = on ? C.linkOn : C.link; ctx.lineWidth = on ? 1.4 : 1;
-    ctx.globalAlpha = focus && !on ? 0.35 : 1;
+    const pinOn = !focus && (pinnedNodeIds.has(a.id) || pinnedNodeIds.has(b.id));
+    if (!on && !pinOn) continue;
+    ctx.strokeStyle = on ? C.linkOn : C.link;
+    ctx.lineWidth = on ? 1.4 : 1;
+    ctx.globalAlpha = on ? 0.9 : 0.55;
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -288,7 +453,6 @@ function paint() {
 
   // etiketler: önce odak ve komşular, sonra büyükten küçüğe; çakışan etiket çizilmez
   ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
-  const spanDays = (S.t1 - S.t0) / DAY;
   const prio = d => d === focus ? 1e9 : (near && near.has(d.id)) ? 1e8 + d.r :
     focus ? -1 : d.type === 'person' ? 100 + d.r : d.type === 'chat' ? 90 + d.r :
     d.type === 'calendar' ? (spanDays < 60 || d.r >= 9 ? 50 + d.r : -1) :
@@ -326,9 +490,13 @@ function resize() {
 
 function loadColors() {
   const C = S.colors;
-  for (const k of ['bg', 'line', 'line2', 'text', 'muted', 'person', 'calendar', 'photos', 'note', 'chat', 'convo']) C[k] = css('--' + k);
-  for (const k of ['person', 'calendar', 'photos', 'note', 'chat', 'convo']) C[k + 'A'] = hexA(C[k], k === 'chat' || k === 'photos' ? 0.32 : 0.55);
-  C.link = hexA(C.muted, 0.22); C.linkOn = hexA(C.text, 0.75);
+  for (const k of ['bg', 'line', 'line2', 'text', 'muted', 'accent', 'person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email', 'pin1', 'pin2', 'pin3']) {
+    C[k] = css('--' + k);
+  }
+  for (const k of ['person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email']) {
+    C[k + 'A'] = hexA(C[k], k === 'chat' || k === 'photos' ? 0.32 : 0.55);
+  }
+  C.link = hexA(C.muted, 0.25); C.linkOn = hexA(C.text, 0.78);
 }
 function hexA(hex, a) {
   const n = parseInt(hex.replace('#', ''), 16);
@@ -345,6 +513,13 @@ function hit(x, y) {
   return best;
 }
 
+function hitHour(x, y) {
+  for (const h of S.hourHits) {
+    if (x >= h.x0 - 2 && x <= h.x1 + 2 && y >= h.y0 && y <= h.y1) return h.block;
+  }
+  return null;
+}
+
 const ptrs = new Map();
 let drag = null, pinch = null;
 cv.addEventListener('pointerdown', e => {
@@ -356,7 +531,8 @@ cv.addEventListener('pointerdown', e => {
     drag = null; return;
   }
   const n = hit(e.offsetX, e.offsetY);
-  drag = { node: n, x: e.offsetX, y: e.offsetY, t0: S.t0, t1: S.t1, moved: false };
+  const hb = n ? null : hitHour(e.offsetX, e.offsetY);
+  drag = { node: n, hourBlock: hb, x: e.offsetX, y: e.offsetY, t0: S.t0, t1: S.t1, moved: false };
   if (n) { n.fx = n.x; n.fy = n.y; sim.alphaTarget(0.25).restart(); }
   cv.classList.add('dragging');
 });
@@ -380,8 +556,17 @@ cv.addEventListener('pointermove', e => {
     return;
   }
   const n = hit(e.offsetX, e.offsetY);
-  if (n !== S.hover) { S.hover = n; cv.classList.toggle('hover', !!n); draw(); }
-  showTip(n, e.offsetX, e.offsetY);
+  const hb = n ? null : hitHour(e.offsetX, e.offsetY);
+  S.cursor = { x: e.offsetX, y: e.offsetY };
+  const changed = n !== S.hover;
+  S.hover = n;
+  cv.classList.toggle('hover', !!(n || (hb && hb.eid)));
+  if (n) {
+    showTip(n, e.offsetX, e.offsetY);
+  } else {
+    showCrosshairTip(e.offsetX, e.offsetY, hb);
+  }
+  if (changed || !n) draw();
 });
 const endPtr = e => {
   ptrs.delete(e.pointerId);
@@ -391,12 +576,14 @@ const endPtr = e => {
   const d = drag; drag = null;
   if (d.node) { d.node.fx = d.node.fy = null; sim.alphaTarget(0); }
   if (!d.moved && e.type === 'pointerup') {
-    if (d.node) select(d.node); else { S.selected = null; closePanel(); draw(); }
+    if (d.node) select(d.node);
+    else if (d.hourBlock && d.hourBlock.eid) openEvent(d.hourBlock.eid, d.hourBlock.lane);
+    else { S.selected = null; closePanel(); draw(); }
   }
 };
 cv.addEventListener('pointerup', endPtr);
 cv.addEventListener('pointercancel', endPtr);
-cv.addEventListener('pointerleave', () => { if (!drag) { S.hover = null; showTip(null); draw(); } });
+cv.addEventListener('pointerleave', () => { if (!drag) { S.hover = null; S.cursor = null; showTip(null); draw(); } });
 cv.addEventListener('wheel', e => {
   e.preventDefault();
   if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {  // yatay kaydırma
@@ -429,6 +616,13 @@ function zoomTo(d0, d1, padDays = 0) {
 }
 
 const tip = $('#tip');
+function placeTip(x, y) {
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(x + 14, S.W - r.width - 8) + 'px';
+  tip.style.top = Math.max(8, y - r.height - 10) + 'px';
+}
+
 function showTip(d, x, y) {
   if (!d) { tip.hidden = true; return; }
   let sub = '';
@@ -438,10 +632,117 @@ function showTip(d, x, y) {
   else if (d.type === 'chat') sub = `${fmtN(d.n)} mesaj (bu aralıkta)`;
   else if (d.type === 'note' || d.type === 'convo') sub = fmtD(d.t);
   tip.innerHTML = `<b>${esc(d.label)}</b><span class="muted">${TYPES[d.type].label}</span> · ${sub}`;
-  tip.hidden = false;
-  const r = tip.getBoundingClientRect();
-  tip.style.left = Math.min(x + 14, S.W - r.width - 8) + 'px';
-  tip.style.top = Math.max(8, y - r.height - 10) + 'px';
+  placeTip(x, y);
+}
+
+function findBucketAt(buckets, t, step) {
+  if (!buckets || !buckets.length) return null;
+  const stepMs = (step === 'week' ? 7 : 1) * DAY;
+  for (const b of buckets) {
+    const t0 = Date.parse(b.d + 'T00:00:00Z');
+    if (t >= t0 && t < t0 + stepMs) return b;
+  }
+  return null;
+}
+
+function fmtHM(ms) {
+  return new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function showCrosshairTip(x, y, hourBlock) {
+  const sm = stripMetrics();
+  const inStrip = y >= sm.topY - 12 && y <= sm.pinTopY + sm.pinH + 14;
+  if (!inStrip && !hourBlock) { tip.hidden = true; return; }
+  const t = tOf(x);
+  const spanDays = (S.t1 - S.t0) / DAY;
+  if (spanDays <= HOUR_SPAN_DAYS && S.hours) {
+    if (hourBlock) {
+      const ln = LANES.find(l => l.key === hourBlock.lane);
+      const timeStr = hourBlock.allday ? 'tüm gün' : `${fmtHM(hourBlock.t0)}–${fmtHM(hourBlock.t1)}`;
+      let detail = hourBlock.n > 1 ? `${hourBlock.n} ${ln?.unit || 'kayıt'}` : (hourBlock.label || ln?.label || '');
+      if (hourBlock.lane === 'code' && (hourBlock.human || hourBlock.agent)) {
+        const bits = [];
+        if (hourBlock.human) bits.push(`${hourBlock.human} insan`);
+        if (hourBlock.agent) bits.push(`${hourBlock.agent} ajan`);
+        detail = `${hourBlock.n} commit (${bits.join(' · ')})`;
+      }
+      tip.innerHTML = `<b>${esc(ln?.label || hourBlock.lane)} · ${esc(timeStr)}</b>
+        <div>${esc(detail)}</div>
+        ${hourBlock.n > 1 && hourBlock.label ? `<small class="muted">${esc(hourBlock.label)}</small>` : ''}
+        ${hourBlock.eid ? '<small class="muted">tıkla: ayrıntı</small>' : ''}`;
+      placeTip(x, y);
+      return;
+    }
+    tip.innerHTML = `<b>${fmtD(toD(t))} · ${fmtHM(t)}</b><span class="muted">Boş aralık</span>`;
+    placeTip(x, y);
+    return;
+  }
+  const b = findBucketAt(S.density.buckets, t, S.density.step);
+  const rows = [];
+  if (b) {
+    for (const ln of sm.lanes) {
+      if (b[ln.key]) {
+        rows.push(`<div class="tip-row"><i class="tip-dot c-${ln.color}"></i><span>${ln.label}</span><span>${b[ln.key].toLocaleString('tr-TR')}</span></div>`);
+      }
+    }
+  }
+  for (const p of S.pinned) {
+    const pb = findBucketAt(p.buckets, t, p.step || S.density.step);
+    if (pb && pb.total) {
+      rows.push(`<div class="tip-row"><i class="tip-dot c-${p.color}"></i><span>${esc(p.name)}</span><span>${pb.total.toLocaleString('tr-TR')}</span></div>`);
+    }
+  }
+  const head = b
+    ? (S.density.step === 'week' ? `${fmtD(b.d)} haftası` : fmtD(b.d))
+    : fmtD(toD(t));
+  tip.innerHTML = `<b>${esc(head)}</b>${rows.length ? `<div class="tip-rows">${rows.join('')}</div>` : '<span class="muted">Kayıt yok</span>'}`;
+  placeTip(x, y);
+}
+
+// ------------------------------------------------------------------ kişi iğneleme (iz şeridi)
+function renderPinnedBar() {
+  const bar = $('#pinned-bar');
+  if (!bar) return;
+  if (!S.pinned.length) { bar.hidden = true; bar.innerHTML = ''; return; }
+  bar.hidden = false;
+  bar.innerHTML = S.pinned.map(p => `<span class="pin-chip">
+    <i class="tip-dot c-${p.color}"></i>
+    <button type="button" data-open-pin="${p.id}">${esc(p.name)}</button>
+    <button type="button" data-unpin="${p.id}" aria-label="İğneyi kaldır">×</button>
+  </span>`).join('');
+}
+
+$('#pinned-bar')?.addEventListener('click', e => {
+  const unpin = e.target.closest('[data-unpin]');
+  if (unpin) { togglePin(+unpin.dataset.unpin, ''); return; }
+  const open = e.target.closest('[data-open-pin]');
+  if (open) openPerson(+open.dataset.openPin);
+});
+
+async function togglePin(cid, name) {
+  const idx = S.pinned.findIndex(p => p.id === cid);
+  if (idx >= 0) {
+    S.pinned.splice(idx, 1);
+    renderPinnedBar();
+    sim.alpha(0.3).restart();
+    draw();
+    return false;
+  }
+  if (S.pinned.length >= 3) S.pinned.shift();
+  const used = new Set(S.pinned.map(p => p.color));
+  const color = PIN_COLORS.find(c => !used.has(c)) || PIN_COLORS[0];
+  const item = { id: cid, name, color, buckets: [], step: S.density.step };
+  S.pinned.push(item);
+  renderPinnedBar();
+  const span = S.t1 - S.t0;
+  try {
+    const res = await api(`/api/person-strip?id=${cid}&from=${toD(S.t0 - span)}&to=${toD(S.t1 + span)}`);
+    item.buckets = res.buckets || [];
+    item.step = res.step || S.density.step;
+  } catch (e) { /* yok say */ }
+  sim.alpha(0.35).restart();
+  draw();
+  return true;
 }
 
 // ------------------------------------------------------------------ panel
@@ -469,10 +770,12 @@ async function openPerson(cid) {
   openPanel('<div class="empty">Yükleniyor…</div>');
   const p = await api(`/api/person/${cid}`);
   const w = p.weeks;
+  const isPinned = S.pinned.some(x => x.id === cid);
   openPanel(`
     <div class="kind">Kişi</div>
     <h2>${esc(p.name)}</h2>
-    <div class="muted">${totalsText(p.totals) || 'kayıt yok'}</div>
+    <div class="row"><span class="muted grow">${totalsText(p.totals) || 'kayıt yok'}</span>
+      <button type="button" class="pin-btn${isPinned ? ' on' : ''}" data-act="pin">${isPinned ? 'İğneyi kaldır' : 'Çizgiye iğnele'}</button></div>
     ${w.length ? `<div class="row"><span class="muted grow">${fmtD(w[0].d)} – ${fmtD(w[w.length - 1].d)}</span>
       <button class="link" data-act="show">Zaman çizgisinde göster</button></div>` : ''}
     <h3>Zaman içinde (haftalık)</h3><canvas class="spark" id="spark"></canvas>
@@ -495,6 +798,11 @@ async function openPerson(cid) {
   drawSpark($('#spark'), w);
   pbody.querySelector('[data-act=show]')?.addEventListener('click', () => {
     zoomTo(w[0].d, w[w.length - 1].d, 14);
+  });
+  pbody.querySelector('[data-act=pin]')?.addEventListener('click', async e => {
+    const pinnedNow = await togglePin(cid, p.name);
+    e.currentTarget.classList.toggle('on', pinnedNow);
+    e.currentTarget.textContent = pinnedNow ? 'İğneyi kaldır' : 'Çizgiye iğnele';
   });
   wirePanel(cid);
   const lq = $('#linkq'), lr = $('#linkr');
