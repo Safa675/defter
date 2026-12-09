@@ -1,8 +1,30 @@
 # Defter (working title)
 
-Defter combines CFV's event timeline with the second brain's conversation capture and memory maintenance. An existing agent queries both through a local, read-only MCP server.
+Defter combines [CFV](https://github.com/tunapro1234/central-finite-vault)'s event timeline (built by [@tunapro1234](https://github.com/tunapro1234), vendored and adapted under `third_party/cfv/`) with the second brain's conversation capture and memory maintenance. An existing agent queries both through a local, read-only MCP server.
 
 The current integration imports calendar exports, Codex traces and redacted conversation archives. It indexes decisions filed through the maintenance inbox and follows their evidence references. Curated notes without log frontmatter, such as indexes, timelines and topic pages, are indexed by their vault path and cited as `note:<path>`; their date comes from a `date` or `updated` field, otherwise from the file's last git commit when the vault is a git checkout, otherwise from its modification time. The bundled demo uses synthetic data.
+
+## Run the bundled local frontend
+
+From this checkout, run `./defter-site set-password` once and enter a password
+of at least 16 characters. Then run `./defter-site serve` and open
+`http://localhost:3050`. The server stays in the foreground; Ctrl+C stops it.
+
+The launcher sets the frontend module path automatically. By default it reads
+`data/private/processed/cfv.sqlite` and stores password hashes/session state in
+`~/brain/state/cfv-site`. Override `CFV_DATA`, `CFV_DB` or `CFV_SITE_STATE` when
+using another store. No password is accepted as a command-line argument.
+Open **Kayıt ara** to search WhatsApp messages, AI conversations, and notes by
+keyword and date. Select a result to see the original indexed record, with the
+matching passage highlighted and its source shown. The frontend reads from the
+selected local SQLite database.
+
+Open **Makrolar** at `http://localhost:3050/#macros` for daily totals and meal
+details. It reads `notes/personal/fitness/macros.csv` and `macros-targets.json`
+from the vault selected by `BRAIN_REPO` (default `~/brain/repo`) whenever the
+tab opens. Dated totals from earlier journals use the meal breakdown in the adjacent
+`macros-history-meals.csv`. A tracked day closes at midnight in Europe/Istanbul or
+when its last meal is explicitly marked closed. The synthetic demo serves an empty ledger.
 
 ## Run the demo
 
