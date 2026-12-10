@@ -9,6 +9,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 NUTRIENTS = ("kcal", "protein_g", "carbs_g", "fat_g")
+BODY_METRICS = ("weight_kg", "waist_navel_cm", "waist_natural_cm")
+OPTIONAL_TARGETS = ("weight_target_kg", "waist_target_cm")
 
 
 def number(value):
@@ -40,6 +42,40 @@ def read_rows(path: Path) -> dict:
     return grouped
 
 
+def read_body(path: Path) -> list[dict]:
+    try:
+        f = path.open(encoding="utf-8-sig", newline="")
+    except FileNotFoundError:
+        return []
+    seen: set[str] = set()
+    rows: list[dict] = []
+    with f:
+        reader = csv.DictReader(f)
+        if not {"date", *BODY_METRICS, "source", "note"}.issubset(reader.fieldnames or []):
+            raise ValueError("invalid body ledger header")
+        for row in reader:
+            raw_date = (row.get("date") or "").strip()
+            if not raw_date:
+                continue
+            day = date.fromisoformat(raw_date).isoformat()
+            if day in seen:
+                raise ValueError("duplicate body measurement date")
+            values = {key: number(row.get(key)) for key in BODY_METRICS}
+            if any(v == 0 for v in values.values()):
+                raise ValueError("body measurement must be positive")
+            if all(v is None for v in values.values()):
+                continue
+            seen.add(day)
+            rows.append({
+                "date": day,
+                **values,
+                "source": (row.get("source") or "").strip(),
+                "note": (row.get("note") or "").strip(),
+            })
+    rows.sort(key=lambda r: r["date"])
+    return rows
+
+
 def read(vault: Path, *, now: datetime | None = None) -> dict:
     folder = vault / "notes/personal/fitness"
     with (folder / "macros-targets.json").open(encoding="utf-8") as f:
@@ -49,12 +85,18 @@ def read(vault: Path, *, now: datetime | None = None) -> dict:
     if (None in targets.values() or targets["kcal_min"] > targets["kcal_max"]
             or targets["protein_min_g"] > targets["protein_max_g"]):
         raise ValueError("invalid targets")
+    for key in OPTIONAL_TARGETS:
+        if key in config and config[key] is not None and config[key] != "":
+            val = number(config[key])
+            if val is not None and val > 0:
+                targets[key] = val
 
     grouped = read_rows(folder / "macros.csv")
     try:
         archive = read_rows(folder / "macros-history-meals.csv")
     except FileNotFoundError:
         archive = {}
+    body = read_body(folder / "body.csv")
     zone = ZoneInfo("Europe/Istanbul")
     today = (now or datetime.now(zone)).astimezone(zone).date()
     midnight = datetime.combine(today + timedelta(days=1), time.min, zone)
@@ -76,4 +118,4 @@ def read(vault: Path, *, now: datetime | None = None) -> dict:
             meals.sort(key=lambda r: r["meal"])
         days.append({"date": day, **totals, "closed": date.fromisoformat(day) < today or rows[-1]["closed"],
                      "meals": meals, "note": rows[0]["note"] if summary else ""})
-    return {"days": days, "targets": targets, "next_midnight": midnight.isoformat()}
+    return {"days": days, "body": body, "targets": targets, "next_midnight": midnight.isoformat()}

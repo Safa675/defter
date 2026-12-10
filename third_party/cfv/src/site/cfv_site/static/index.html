@@ -13,35 +13,35 @@
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
   </button>
   <span class="mob-brand">Defter</span>
-  <span id="mob-title" class="mob-title">Zaman çizgisi</span>
+  <span id="mob-title" class="mob-title">Arama</span>
 </header>
 <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
-<aside id="sidebar" class="sidebar tl-active" aria-label="Gezinme">
+<aside id="sidebar" class="sidebar" aria-label="Gezinme">
   <div class="side-head">
     <div class="brand-row">
       <div class="brand">Defter <span id="synth" class="tag" hidden>örnek veri</span></div>
       <button id="menu-close" class="ghost mob-close" type="button" aria-label="Menüyü kapat">×</button>
     </div>
-    <div class="slogan">put yourself in a flash disk</div>
-  </div>
-
-  <div class="search">
-    <input id="q" type="search" placeholder="Kişi ara / 2024-07" autocomplete="off" aria-label="Kişi veya tarih ara">
-    <div id="sr" class="dropdown" hidden></div>
   </div>
 
   <nav class="tabs" aria-label="Sekmeler">
-    <button data-tab="tl" class="on">
+    <button data-tab="records" class="on" aria-current="page">
+      <span class="tab-label">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.5 13.5L17 17"/></svg>
+        Arama
+      </span>
+    </button>
+    <button data-tab="notes">
+      <span class="tab-label">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 5h6m-6 4h6"/></svg>
+        Notlar
+      </span>
+    </button>
+    <button data-tab="tl">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h16M6 6v8M11 4v12M15 7v6"/></svg>
         Zaman çizgisi
-      </span>
-    </button>
-    <button data-tab="records">
-      <span class="tab-label">
-        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.5 13.5L17 17"/></svg>
-        Kayıt ara
       </span>
     </button>
     <button data-tab="mail">
@@ -73,6 +73,10 @@
   </nav>
 
   <div class="side-filters">
+    <div class="search">
+      <input id="q" type="search" placeholder="Kişi ara / 2024-07" autocomplete="off" aria-label="Kişi veya tarih ara">
+      <div id="sr" class="dropdown" hidden></div>
+    </div>
     <div class="side-label">Türler</div>
     <div id="filters" class="filters" aria-label="Türler"></div>
   </div>
@@ -88,7 +92,7 @@
 </aside>
 
 <main>
-  <section id="tl" class="view">
+  <section id="tl" class="view" hidden>
     <canvas id="cv"></canvas>
     <div id="tip" class="tip" hidden></div>
     <div id="span" class="span-label"></div>
@@ -96,35 +100,87 @@
     <div class="hint">tekerlek: yakınlaş · sürükle: kaydır · tıkla: ayrıntı · çift tık: o döneme in</div>
   </section>
 
-  <section id="records" class="view" hidden>
-    <div class="records-toolbar">
-      <h1>Kayıt ara</h1>
-      <form id="record-form" role="search" class="record-form">
-        <label class="record-query">Arama
-          <input name="q" type="search" placeholder="Konu, isim veya kelime" required maxlength="200" autocomplete="off">
-        </label>
-        <label>Kaynak
-          <select name="source">
-            <option value="all">Tüm kaynaklar</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="chat">AI sohbetleri</option>
-            <option value="note">Notlar</option>
-          </select>
-        </label>
-        <label>Başlangıç<input name="from" type="date"></label>
-        <label>Bitiş<input name="to" type="date"></label>
-        <button class="primary" type="submit">Ara</button>
+  <section id="records" class="view records-view" aria-labelledby="records-title">
+    <header class="records-toolbar">
+      <h1 id="records-title" class="page-title">Defter’de ara</h1>
+      <form id="record-form" role="search">
+        <div class="record-query-row">
+          <input name="q" type="search" aria-label="Kayıtlarda ara" placeholder="Konu, kişi veya kelime"
+                 required maxlength="200" autocomplete="off">
+          <button type="submit">Ara</button>
+        </div>
+        <div class="record-filter-row">
+          <fieldset class="record-filters" aria-label="Kaynak">
+            <label><input name="source" type="radio" value="all" checked><span>Tümü</span></label>
+            <label><input name="source" type="radio" value="note"><span>Notlar</span></label>
+            <label><input name="source" type="radio" value="chat"><span>AI sohbetleri</span></label>
+            <label><input name="source" type="radio" value="whatsapp"><span>WhatsApp</span></label>
+            <label><input name="source" type="radio" value="email"><span>E-posta</span></label>
+          </fieldset>
+          <details class="record-dates">
+            <summary>Tarih <span id="record-date-count" hidden>· 1</span></summary>
+            <div class="record-date-fields">
+              <label>Başlangıç<input name="from" type="date"></label>
+              <label>Bitiş<input name="to" type="date"></label>
+            </div>
+          </details>
+        </div>
       </form>
-    </div>
+    </header>
     <div class="record-columns">
       <div class="record-list">
-        <p id="record-status" class="muted" role="status">WhatsApp mesajlarında, AI sohbetlerinde ve notlarda ara.</p>
+        <p id="record-status" role="status"></p>
         <div id="record-results"></div>
         <button id="record-more" type="button" hidden>Daha fazla göster</button>
       </div>
-      <aside id="record-detail" class="record-detail" aria-label="Kaynak" hidden>
-        <button id="record-close" class="ghost" type="button" aria-label="Kaynağı kapat">×</button>
-        <div id="record-body"></div>
+      <aside id="record-detail" class="record-detail" aria-label="Kaynak kaydı" hidden>
+        <div class="reader-bar">
+          <span>Kaynak kaydı</span>
+          <button id="record-close" class="reader-close" type="button" aria-label="Kaynağı kapat">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <div id="record-body" class="reader-body"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="notes" class="view records-view" aria-labelledby="notes-title" hidden>
+    <header class="records-toolbar">
+      <h1 id="notes-title" class="page-title">Notlar</h1>
+      <form id="notes-form" role="search">
+        <div class="record-query-row">
+          <input name="q" type="search" aria-label="Notlarda ara" placeholder="Notlarda ara" maxlength="200" autocomplete="off">
+          <button type="submit">Ara</button>
+        </div>
+        <div class="record-filter-row">
+          <fieldset class="record-filters" aria-label="Not kaynağı">
+            <label><input name="source" type="radio" value="all" checked><span>Tümü</span></label>
+            <label><input name="source" type="radio" value="brain"><span>Second Brain</span></label>
+            <label><input name="source" type="radio" value="keep"><span>Google Keep</span></label>
+          </fieldset>
+          <select name="view" class="notes-view-filter" aria-label="Not görünümü">
+            <option value="active">Kişisel notlar</option>
+            <option value="archive">Keep arşivi</option>
+            <option value="log">İşlem günlüğü</option>
+          </select>
+        </div>
+      </form>
+    </header>
+    <div class="record-columns">
+      <div class="record-list">
+        <p id="notes-status" class="muted" role="status"></p>
+        <div id="notes-results"></div>
+        <button id="notes-more" type="button" hidden>Daha fazla göster</button>
+      </div>
+      <aside id="notes-detail" class="record-detail" aria-label="Not" hidden>
+        <div class="reader-bar">
+          <span>Not</span>
+          <button id="notes-close" class="reader-close" type="button" aria-label="Notu kapat">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <div id="notes-body" class="reader-body"></div>
       </aside>
     </div>
   </section>
@@ -133,7 +189,7 @@
     <div class="mail-toolbar">
       <div class="mail-head">
         <div>
-          <h1 id="mail-title">E-posta</h1>
+          <h1 id="mail-title" class="page-title">E-posta</h1>
           <p id="mail-summary" class="muted"></p>
         </div>
       </div>
@@ -166,8 +222,13 @@
         <button id="mail-more" type="button" hidden>Daha fazla göster</button>
       </div>
       <aside id="mail-detail" class="record-detail mail-detail" aria-label="E-posta ayrıntısı" hidden>
-        <button id="mail-close" class="ghost mail-close" type="button" aria-label="Ayrıntıyı kapat">×</button>
-        <div id="mail-body"></div>
+        <div class="reader-bar">
+          <span>E-posta kaydı</span>
+          <button id="mail-close" class="reader-close" type="button" aria-label="Ayrıntıyı kapat">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <div id="mail-body" class="reader-body"></div>
       </aside>
     </div>
   </section>
@@ -175,7 +236,7 @@
   <section id="macros" class="view" hidden aria-labelledby="macro-title">
     <div class="macro-wrap">
       <header class="macro-heading">
-        <div><h1 id="macro-title">Makrolar</h1><p id="macro-coverage" class="muted"></p></div>
+        <div><h1 id="macro-title" class="page-title">Makrolar</h1><p id="macro-coverage" class="muted"></p></div>
         <div id="macro-range" class="macro-range" role="group" aria-label="Gösterilen dönem" hidden>
           <button type="button" data-days="7" aria-pressed="false">7 gün</button>
           <button type="button" data-days="30" aria-pressed="false">30 gün</button>
@@ -186,6 +247,22 @@
       <button id="macro-retry" type="button" hidden>Tekrar dene</button>
       <div id="macro-content" hidden>
         <div id="macro-charts" class="macro-charts"></div>
+        <div id="macro-body-section" class="macro-body-section" hidden>
+          <div class="macro-section-head">
+            <h2 class="macro-days-title">Vücut ölçümleri</h2>
+            <span id="macro-body-meta" class="muted"></span>
+          </div>
+          <div id="macro-body-charts" class="macro-charts"></div>
+          <details id="macro-body-history" class="macro-body-history">
+            <summary id="macro-body-summary"></summary>
+            <div class="macro-table-wrap">
+              <table class="macro-table macro-body-table">
+                <thead><tr><th scope="col">Gün</th><th scope="col">Kilo</th><th scope="col">Bel (göbek)</th><th scope="col">Bel (doğal)</th><th scope="col">Not</th></tr></thead>
+                <tbody id="macro-body-rows"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
         <h2 class="macro-days-title">Günlük kayıtlar</h2>
         <div class="macro-table-wrap">
           <table class="macro-table">
@@ -201,7 +278,7 @@
     <div class="conn-wrap">
       <header class="conn-head">
         <div>
-          <h1 id="conn-title">Bağlantılar</h1>
+          <h1 id="conn-title" class="page-title">Bağlantılar</h1>
           <p id="conn-subtitle" class="muted">Defter'e bağlı tüm kişisel veri kaynakları, hesaplar ve indeks durumu.</p>
         </div>
         <div class="conn-actions">
@@ -216,10 +293,10 @@
     </div>
   </section>
 
-  <section id="mx" class="view" hidden>
+  <section id="mx" class="view" aria-labelledby="mx-title" hidden>
     <div class="mx-wrap">
       <div class="mx-head">
-        <h2>Eşleşmeler</h2>
+        <h1 id="mx-title" class="page-title">Eşleşmeler</h1>
         <p class="muted">Aynı insanın farklı kaynaklardaki kayıtları. Kararlar ayrı dosyada tutulur, yeni veri gelince korunur; her karar geri alınabilir.</p>
         <div id="mx-seg" class="seg"></div>
       </div>

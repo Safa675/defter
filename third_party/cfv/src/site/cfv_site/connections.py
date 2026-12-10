@@ -269,10 +269,28 @@ def _notes_item(conn: sqlite3.Connection, tables: set[str]) -> dict:
         "last": st["last"],
         "updated_at": st["updated_at"],
         "detail": detail,
-        "tab": "records" if st["count"] else None,
-        "filter": "note" if st["count"] else None,
+        "tab": "notes" if st["count"] else None,
+        "filter": "brain" if st["count"] else None,
         "subitems": [],
         "setup": "defter refresh --vault <repo> ile Markdown notlarınızı indeksleyin.",
+    }
+
+
+def _keep_item(conn: sqlite3.Connection) -> dict:
+    st = _event_stats(conn, "e.kind='keep_note'")
+    connected = bool(st["count"])
+    return {
+        "id": "keep",
+        "name": "Google Keep",
+        "status": "connected" if connected else "disconnected",
+        "count": st["count"],
+        "unit": "not",
+        "updated_at": st["updated_at"],
+        "detail": "Yerel anlık kopya" if connected else "Henüz not aktarılmadı",
+        "tab": "notes" if connected else None,
+        "filter": "keep" if connected else None,
+        "subitems": [],
+        "setup": "Bir Google Keep Takeout arşivini life-unpack ile aktarın ve yerel indeksi yenileyin.",
     }
 
 
@@ -466,21 +484,29 @@ def _macros_item(vault: Path | None) -> dict:
             "setup": "BRAIN_REPO altında notes/personal/fitness/macros.csv ve macros-targets.json dosyalarını tutun.",
         }
     days = data.get("days") or []
+    body = data.get("body") or []
     latest = days[-1] if days else None
-    detail = "Kayıtlı gün yok"
+    detail_parts = []
     if latest:
         kcal = f"{round(latest['kcal'])} kcal" if latest.get("kcal") is not None else "—"
         prot = f"{round(latest['protein_g'])} g protein" if latest.get("protein_g") is not None else "—"
         state = "kapalı" if latest.get("closed") else "açık gün"
-        detail = f"Son gün ({latest['date']}): {kcal} · {prot} ({state})"
+        detail_parts.append(f"Son gün ({latest['date']}): {kcal} · {prot} ({state})")
+    latest_w = next((r for r in reversed(body) if r.get("weight_kg") is not None), None)
+    latest_waist = next((r for r in reversed(body) if r.get("waist_navel_cm") is not None), None)
+    if latest_w:
+        detail_parts.append(f"Kilo: {latest_w['weight_kg']:g} kg ({latest_w['date']})")
+    if latest_waist:
+        detail_parts.append(f"Bel: {latest_waist['waist_navel_cm']:g} cm ({latest_waist['date']})")
+    detail = " · ".join(detail_parts) if detail_parts else "Kayıtlı gün yok"
     return {
         "id": "macros",
         "name": "Makrolar & Beslenme",
-        "status": "connected" if days else "disconnected",
+        "status": "connected" if (days or body) else "disconnected",
         "count": len(days),
         "unit": "gün",
-        "first": days[0]["date"] if days else None,
-        "last": days[-1]["date"] if days else None,
+        "first": days[0]["date"] if days else (body[0]["date"] if body else None),
+        "last": days[-1]["date"] if days else (body[-1]["date"] if body else None),
         "updated_at": _iso_mtime(ledger),
         "detail": detail,
         "tab": "macros",
@@ -559,6 +585,7 @@ def overview(
             "title": "İkinci Beyin & AI Hafızası",
             "items": [
                 _notes_item(conn, tables),
+                _keep_item(conn),
                 _ai_chats_item(conn),
                 _github_item(conn, eff_life),
                 _embeddings_item(emb),

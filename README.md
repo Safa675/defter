@@ -14,15 +14,21 @@ The launcher sets the frontend module path automatically. By default it reads
 `data/private/processed/cfv.sqlite` and stores password hashes/session state in
 `~/brain/state/cfv-site`. Override `CFV_DATA`, `CFV_DB` or `CFV_SITE_STATE` when
 using another store. No password is accepted as a command-line argument.
-Open **Kayıt ara** to search WhatsApp messages, AI conversations, and notes by
+Open **Arama** to search WhatsApp messages, AI conversations, notes, and email by
 keyword and date. Select a result to see the original indexed record, with the
 matching passage highlighted and its source shown. The frontend reads from the
 selected local SQLite database.
 
-Open **Makrolar** at `http://localhost:3050/#macros` for daily totals and meal
-details. It reads `notes/personal/fitness/macros.csv` and `macros-targets.json`
-from the vault selected by `BRAIN_REPO` (default `~/brain/repo`) whenever the
-tab opens. Dated totals from earlier journals use the meal breakdown in the adjacent
+**Notlar** brings together Second Brain Markdown notes and locally imported
+Google Keep notes. To refresh Keep from a Takeout export, run
+`uv run python -m defter life-unpack <takeout.zip>` and then your local
+`defter refresh --life` command with the same life folder and database. The
+import keeps text, checklists, labels, and pinned or archived status.
+
+Open **Makrolar** at `http://localhost:3050/#macros` for daily totals, meal
+details, and body measurements. It reads `notes/personal/fitness/macros.csv`,
+optional `body.csv` (weight and waist), and `macros-targets.json` from the vault
+selected by `BRAIN_REPO` (default `~/brain/repo`) whenever the tab opens. Dated totals from earlier journals use the meal breakdown in the adjacent
 `macros-history-meals.csv`. A tracked day closes at midnight in Europe/Istanbul or
 when its last meal is explicitly marked closed. The synthetic demo serves an empty ledger.
 
