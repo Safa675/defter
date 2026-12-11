@@ -467,11 +467,14 @@ class Store:
             # -- foto kümeleri: kova (gün/hafta/ay) başına bir düğüm
             pb: dict[str, dict] = {}
             for r in c.execute(
-                    "SELECT e.local_date d, count(*) n, min(m.id) mid FROM event e JOIN media m ON m.event_id = e.id "
-                    "WHERE e.kind IN ('photo','video') AND e.local_date BETWEEN ? AND ? GROUP BY 1", (d0, d1)):
+                    "SELECT e.local_date d, count(*) n, min(m.id) mid FROM event e "
+                    "JOIN source s ON s.id = e.source_id LEFT JOIN media m ON m.event_id = e.id "
+                    "WHERE e.kind IN ('photo','video') AND (m.id IS NOT NULL OR s.kind = 'google-photos') "
+                    "AND e.local_date BETWEEN ? AND ? GROUP BY 1", (d0, d1)):
                 b = bucket_of(r["d"], step)
                 x = pb.setdefault(b, {"n": 0, "mid": r["mid"], "days": []})
                 x["n"] += r["n"]
+                x["mid"] = x["mid"] or r["mid"]
                 x["days"].append(r["d"])
             top = sorted(pb.items(), key=lambda kv: -kv[1]["n"])[:MAX["photos"]]
             for b, x in top:
@@ -748,8 +751,12 @@ class Store:
     def photos(self, d0: str, d1: str, limit: int = 300) -> list[dict]:
         with self.conn() as c:
             return [dict(r) for r in c.execute(
-                "SELECT m.id, e.local_date d, e.kind FROM event e JOIN media m ON m.event_id = e.id "
-                "WHERE e.kind IN ('photo','video') AND m.role = 'original' AND e.local_date BETWEEN ? AND ? "
+                "SELECT m.id, e.local_date d, e.kind, "
+                "CASE WHEN s.kind = 'google-photos' THEN json_extract(e.payload, '$.google_photos_url') END AS google_url "
+                "FROM event e JOIN source s ON s.id = e.source_id "
+                "LEFT JOIN media m ON m.event_id = e.id AND m.role = 'original' "
+                "WHERE e.kind IN ('photo','video') AND (m.id IS NOT NULL OR s.kind = 'google-photos') "
+                "AND e.local_date BETWEEN ? AND ? "
                 "ORDER BY e.start_utc LIMIT ?", (d0, d1, limit))]
 
     def calendar_event(self, eid: int) -> dict | None:

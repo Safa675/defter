@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Defter Google Fotoğraflar",
+  "version": "0.1.0",
+  "description": "Açık Google Fotoğraflar öğesinin bağlantısını Defter için kaydeder.",
+  "permissions": ["activeTab"],
+  "action": {"default_popup": "popup.html"}
+}

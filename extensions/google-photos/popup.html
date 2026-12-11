@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>Defter Google Fotoğraflar</title>
+<style>
+  body { font: 14px system-ui; margin: 16px; width: 255px; }
+  label { display: grid; gap: 4px; margin-bottom: 12px; }
+  input, select, button { font: inherit; }
+</style>
+<form hidden>
+  <label>Çekim tarihi <input name="day" type="date" min="0001-01-01" max="9999-12-31" required></label>
+  <label>Tür
+    <select name="kind" required>
+      <option value="">Seçin</option>
+      <option value="photo">Fotoğraf</option>
+      <option value="video">Video</option>
+    </select>
+  </label>
+  <button>Defter kaydını indir</button>
+</form>
+<p role="status">Google Fotoğraflar’da tek bir fotoğraf veya video açın.</p>
+<script src="popup.js" defer></script>
+</html>

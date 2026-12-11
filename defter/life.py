@@ -6,6 +6,7 @@ Layout of the life folder (default data/private/life, outside git):
     gmail/<address>/    written by `defter mail-sync` (defter.mail, IMAP), same limits. Use this or mbox, not both.
     contacts/*.vcf      Takeout > Contacts, or any vCard export
     whatsapp/*.txt|zip  WhatsApp "Export chat" files (without media)
+    photos/google-photos-*.json  Google Photos links captured by the browser extension
     me.txt              optional, one per line: your WhatsApp display names and e-mail addresses
 `refresh --life` reads the folder on the machine that runs it. The VPS refresh never gets this folder, and the
 change log hides these kinds from `delta`, so agents served from the VPS see none of it.
@@ -32,6 +33,7 @@ from cfv.sources.contacts import e164, whatsapp_jid
 from cfv.timeutil import DEFAULT_TZ
 
 from . import github as github_source
+from . import google_photos
 
 IMPORTER = "defter.life@1"
 SNIPPET = 200
@@ -405,6 +407,8 @@ def ingest_life(conn, folder: Path) -> dict:
         stats["calendar"] = calendar_ics.ingest(conn, files)
     if (folder / "github" / "commits.jsonl").is_file():
         stats["github"] = github_source.ingest(conn, folder / "github")
+    if (folder / "photos").is_dir():
+        stats["google-photos"] = google_photos.ingest(conn, folder / "photos")
     return stats
 
 

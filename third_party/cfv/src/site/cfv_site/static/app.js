@@ -261,6 +261,7 @@ function ticks() {
 }
 
 function thumb(mid) {
+  if (mid == null) return null;
   let img = S.thumbs.get(mid);
   if (!img) {
     img = new Image();
@@ -969,8 +970,16 @@ function select(d) {
 
 function photoGrid(photos) {
   if (!photos.length) return '<div class="empty">Foto yok.</div>';
-  return `<div class="grid">${photos.map(p => `<button data-photo="${p.id}" title="${esc(fmtD(p.d))}">` +
-    `<img loading="lazy" src="/api/thumb/${p.id}?s=240" alt=""><span class="d">${esc(p.d.slice(2))}</span></button>`).join('')}</div>`;
+  const tiles = photos.map(p => {
+    if (p.google_url) {
+      const label = p.kind === 'video' ? 'Video' : 'Fotoğraf';
+      return `<a class="google-photo" href="${esc(p.google_url)}" target="_blank" rel="noopener noreferrer"
+        aria-label="${label}, ${esc(fmtD(p.d))} · Google Fotoğraflar’da aç">${label} · ${esc(fmtD(p.d))}<small>Google Fotoğraflar’da aç</small></a>`;
+    }
+    return `<button data-photo="${p.id}" title="${esc(fmtD(p.d))}">` +
+      `<img loading="lazy" src="/api/thumb/${p.id}?s=240" alt=""><span class="d">${esc(p.d.slice(2))}</span></button>`;
+  });
+  return `<div class="grid">${tiles.join('')}</div>`;
 }
 
 async function openPerson(cid) {

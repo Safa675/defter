@@ -15,6 +15,7 @@ Default `data/private/life` (outside git, mode 700):
 | `gmail/accounts`, `gmail/<address>/` | mail, kept current | `defter mail-sync` (Gmail/Google Workspace IMAP or Proton Mail Bridge IMAP); use this or exports, not both |
 | `calendar/*.ics` | calendars | Google Takeout > Calendar |
 | `contacts/*.vcf` | contacts | Google Takeout > Contacts |
+| `photos/google-photos-*.json` | Google Photos links and capture dates | Defter’s Chrome extension |
 | `me.txt` | optional: your WhatsApp display names and e-mail addresses, one per line | you |
 
 What is stored: every WhatsApp message (text, and `[medya]` for media), for mail only the headers and a 200-character
@@ -60,11 +61,20 @@ credential. Revoke it at the same page if the laptop is lost.
 The laptop database now holds personal data, so never copy it to another machine. Export only the embedding cache:
 `defter export-vectors /tmp/vectors.sqlite`, copy that file, then on the VPS `defter copy-vectors /path/vectors.sqlite`.
 
+## Google Photos pilot
+
+1. In `chrome://extensions`, enable Developer mode and load `extensions/google-photos` as an unpacked extension.
+2. Open one photo or video in the main Google Photos library. Click the extension, enter the capture date shown in
+   Google Photos, choose photo or video, and download the record.
+3. Put the JSON file in your local `data/private/life/photos/` folder and run your usual `defter refresh --life`.
+   Open that day's photo group in Defter's timeline to find the link. Capturing the same item again updates its record.
+
+The extension saves the item link, date, and media type. Keep the JSON files in the local life folder between refreshes.
+
 ## Not done yet
 
 - **Whole WhatsApp history from an Android phone.** Per-chat export is the simple route. The full history lives in the
   phone's `msgstore.db.crypt15` backup, which can only be decrypted with the key of an end-to-end encrypted backup
   (WhatsApp > Settings > Chats > Chat backup > End-to-end encrypted backup, choose the 64-digit key and keep it in a
   password manager). There is no importer for the decrypted `msgstore.db` yet; it needs a real file to test against.
-- **Photos.** CFV's photo importer reads an iPhone library. An Android folder reader (date and place from the image
-  files) is not written.
+- **Google Photos thumbnails and automatic sync.** The pilot imports individual links with manually entered dates.

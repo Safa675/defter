@@ -516,14 +516,13 @@ def _macros_item(vault: Path | None) -> dict:
     }
 
 
-def _photos_item(conn: sqlite3.Connection, tables: set[str], life_dir: Path | None) -> dict:
-    st = _event_stats(conn, "e.kind IN ('photo', 'video')")
-    media_count = int(conn.execute("SELECT COUNT(*) FROM media").fetchone()[0] or 0) if "media" in tables else 0
+def _photos_item(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
+    st = _event_stats(conn, "s.kind = 'google-photos'")
     photos_dir = life_dir / "photos" if life_dir else None
-    staged = len(list(photos_dir.iterdir())) if photos_dir and photos_dir.is_dir() else 0
+    staged = len(list(photos_dir.glob("google-photos-*.json"))) if photos_dir else 0
     status = "connected" if st["count"] > 0 else ("pending" if staged else "disconnected")
     if st["count"] > 0:
-        detail = f"{media_count:,} medya dosyası eşlendi".replace(",", ".") if media_count else "Fotoğraf zaman çizgisi bağlı"
+        detail = "Fotoğraf ve video bağlantıları zaman çizgisinde"
     elif staged:
         detail = f"life/photos içinde {staged} öğe bekliyor"
     else:
@@ -542,9 +541,8 @@ def _photos_item(conn: sqlite3.Connection, tables: set[str], life_dir: Path | No
         "filter": None,
         "subitems": [],
         "setup": (
-            "Google, 31 Mart 2025'te photoslibrary.readonly API kapsamını kapattığı için arka plan tam kütüphane "
-            "senkronizasyonu API ile yapılamıyor. En temiz yol: geçmiş için Google Takeout (Google Fotoğraflar) "
-            "arşivi + yeni çekimler için telefondan (Android DCIM / Syncthing) yerel klasör eşitlemesi."
+            "extensions/google-photos Chrome eklentisiyle açık bir öğeyi kaydedin. "
+            "JSON kaydını life/photos klasörüne koyup defter refresh --life çalıştırın."
         ),
     }
 
@@ -596,7 +594,7 @@ def overview(
             "title": "Yaşam, Sağlık & Medya",
             "items": [
                 _macros_item(eff_vault),
-                _photos_item(conn, tables, eff_life),
+                _photos_item(conn, eff_life),
             ],
         },
     ]
