@@ -16,6 +16,7 @@ import sqlite3
 import threading
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
 
 from cfv import db
@@ -82,7 +83,7 @@ def _read_self_identities(life_dir: Path | None) -> tuple[set[str], set[str]]:
 
 
 def open_ro(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -92,7 +93,7 @@ def _db_sig(path: Path) -> tuple:
     for p in (path, path.with_name(path.name + "-wal")):
         try:
             st = p.stat()
-            out.append((st.st_mtime_ns, st.st_size))
+            out.append((st.st_ino, st.st_mtime_ns, st.st_size))
         except FileNotFoundError:
             out.append(None)
     return tuple(out)
@@ -294,7 +295,7 @@ class Store:
         key = (_db_sig(self.db_path), self.decisions.version, me_sig)
         with self._lock:
             if self._model is None or key != self._key:
-                with self.conn() as c:
+                with closing(self.conn()) as c:
                     if self.require_synthetic and not c.execute(
                             "SELECT 1 FROM meta WHERE key = 'synthetic' AND value = '1'").fetchone():
                         self._model = None
@@ -335,7 +336,7 @@ class Store:
         slot_ms = 15 * 60 * 1000
         grouped: dict[tuple[str, int], dict] = {}
         blocks: list[dict] = []
-        with self.conn() as c:
+        with closing(self.conn()) as c:
             rows = c.execute(
                 """SELECT id, kind, title, start_utc, end_utc, local_date, time_quality, payload
                    FROM event
@@ -437,7 +438,7 @@ class Store:
                           "t": dt.date.fromordinal(round(tmean)).isoformat(), "t0": first, "t1": last,
                           "counts": dict(counts)})
 
-        with self.conn() as c:
+        with closing(self.conn()) as c:
             eras = self._eras(c, m, d0, d1)
             milestones = self._milestones(c, d0, d1, span)
             # -- takvim olayları (önem: süre + foto + katılımcı)
@@ -707,7 +708,7 @@ class Store:
             totals[kind] += n
         pids = m.person_ids(cid)
         q = ",".join("?" * len(pids))
-        with self.conn() as c:
+        with closing(self.conn()) as c:
             photos = [dict(r) for r in c.execute(
                 f"SELECT DISTINCT m.id, e.local_date d, e.kind FROM event_person ep JOIN event e ON e.id = ep.event_id "
                 f"JOIN media m ON m.event_id = e.id WHERE ep.person_id IN ({q}) AND e.kind IN ('photo','video') "
@@ -746,7 +747,7 @@ class Store:
         return [{"id": cid, "name": m.name[cid], "total": -t} for _, t, cid in hits[:limit]]
 
     def photos(self, d0: str, d1: str, limit: int = 300) -> list[dict]:
-        with self.conn() as c:
+        with closing(self.conn()) as c:
             return [dict(r) for r in c.execute(
                 "SELECT m.id, e.local_date d, e.kind FROM event e JOIN media m ON m.event_id = e.id "
                 "WHERE e.kind IN ('photo','video') AND m.role = 'original' AND e.local_date BETWEEN ? AND ? "
@@ -754,7 +755,7 @@ class Store:
 
     def calendar_event(self, eid: int) -> dict | None:
         m = self.model()
-        with self.conn() as c:
+        with closing(self.conn()) as c:
             r = c.execute("SELECT id, title, body, start_utc, end_utc, local_date, time_quality, kind, payload FROM event "
                           "WHERE id = ? AND kind IN ('calendar','note','brain_note','brain_conversation','brain_session','milestone','era')",
                           (eid,)).fetchone()
@@ -807,7 +808,7 @@ class Store:
     def media_path(self, mid: int) -> tuple[str, str, str, str | None] | None:
         """İstemci yalnız media.id bilir; yol her zaman DB'den gelir (yol dolaşma yok).
         → (dosya yolu, mime, yerel gün, foto ise asset UUID)"""
-        with self.conn() as c:
+        with closing(self.conn()) as c:
             r = c.execute("SELECT m.path, m.mime, e.local_date, e.kind, e.external_id FROM media m "
                           "JOIN event e ON e.id = m.event_id WHERE m.id = ?", (mid,)).fetchone()
         if not r:

@@ -189,7 +189,8 @@ def embed(path: Path, embedder: Embedder | None = None, model: str | None = None
     embedder = embedder or http_embedder(url, model)
     with open(path.with_suffix(".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        with closing(sqlite3.connect(path)) as conn:
+        with closing(sqlite3.connect(path, timeout=30.0)) as conn:
+            conn.execute("PRAGMA busy_timeout = 30000")
             if not conn.execute("SELECT name FROM sqlite_master WHERE name='passage'").fetchone():
                 raise ValueError("No passage table. Run refresh first.")
             rows = conn.execute(
@@ -218,7 +219,9 @@ def embed(path: Path, embedder: Embedder | None = None, model: str | None = None
             with conn:
                 pruned = conn.execute("DELETE FROM embedding WHERE hash NOT IN (SELECT hash FROM passage)").rowcount
             total = conn.execute("SELECT count(*) FROM passage").fetchone()[0]
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            if str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal":
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                conn.execute("PRAGMA journal_mode = DELETE")
     return {"model": model, "embedded": len(items), "remaining": remaining, "pruned": pruned, "passages": total}
 
 
@@ -230,7 +233,8 @@ def copy_vectors(source: Path, path: Path) -> int:
     """
     with open(path.with_suffix(".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        with closing(sqlite3.connect(path.resolve().as_uri(), uri=True)) as conn:
+        with closing(sqlite3.connect(path.resolve().as_uri(), uri=True, timeout=30.0)) as conn:
+            conn.execute("PRAGMA busy_timeout = 30000")
             if not conn.execute("SELECT name FROM sqlite_master WHERE name='passage'").fetchone():
                 raise ValueError("No passage table. Run refresh first.")
             conn.execute("ATTACH DATABASE ? AS other", (source.resolve().as_uri() + "?mode=ro",))
@@ -241,7 +245,9 @@ def copy_vectors(source: Path, path: Path) -> int:
                     "INSERT OR IGNORE INTO embedding SELECT o.hash, o.model, o.vector FROM other.embedding o "
                     "WHERE o.hash IN (SELECT hash FROM passage)").rowcount
             conn.execute("DETACH DATABASE other")
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            if str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal":
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                conn.execute("PRAGMA journal_mode = DELETE")
     return copied
 
 

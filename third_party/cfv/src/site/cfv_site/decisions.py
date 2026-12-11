@@ -11,6 +11,7 @@ import datetime as dt
 import os
 import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 
 from cfv import db
@@ -62,7 +63,7 @@ class Decisions:
     def all(self) -> list[dict]:
         if not self.path.exists():
             return []
-        with self._conn() as conn:
+        with closing(self._conn()) as conn:
             return [dict(r) for r in conn.execute("SELECT * FROM decision ORDER BY id")]
 
     def effective(self) -> dict[tuple[Key, Key], dict]:
@@ -80,7 +81,7 @@ class Decisions:
         if a == b:
             raise ValueError("aynı takma ad")
         a, b = ordered(a, b)
-        with self._lock, self._conn() as conn:
+        with self._lock, closing(self._conn()) as conn, conn:
             # aynı çiftin önceki geçerli kararı geri alınmış sayılır (tek geçerli karar kalsın)
             now = _now()
             conn.execute(
@@ -93,7 +94,7 @@ class Decisions:
             return rid
 
     def undo(self, decision_id: int) -> bool:
-        with self._lock, self._conn() as conn:
+        with self._lock, closing(self._conn()) as conn, conn:
             n = conn.execute("UPDATE decision SET undone_at=? WHERE id=? AND undone_at IS NULL",
                              (_now(), decision_id)).rowcount
             self.version += 1

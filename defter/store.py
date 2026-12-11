@@ -349,6 +349,50 @@ def ingest_milestones(conn, vault: Path):
         )
 
 
+def _has_wal_state(path: Path) -> bool:
+    for suffix in ("-wal", "-shm"):
+        if Path(str(path) + suffix).exists():
+            return True
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(20)
+        return len(header) == 20 and header[18:20] == b"\x02\x02"
+    except FileNotFoundError:
+        return False
+
+
+def ensure_delete_journal(path: Path, timeout: float = 30.0) -> None:
+    """Switch a live SQLite database out of WAL mode before os.replace().
+
+    Replacing a WAL-mode database file while -wal/-shm sidecars exist or another connection
+    maps them can replay stale WAL frames onto the new inode and corrupt the database.
+    """
+    if not path.exists() or not _has_wal_state(path):
+        return
+    with closing(sqlite3.connect(path, timeout=timeout)) as conn:
+        conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        mode = str(conn.execute("PRAGMA journal_mode = DELETE").fetchone()[0]).lower()
+    if mode != "delete":
+        raise RuntimeError(f"Refusing to replace WAL database while in use (journal_mode={mode}): {path}")
+
+
+def connect_live_rw(path: Path, timeout: float = 30.0) -> sqlite3.Connection:
+    """Open a live Defter database read-write under cfv.lock without enabling WAL mode."""
+    conn = sqlite3.connect(path, timeout=timeout)
+    try:
+        conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        conn.execute("PRAGMA foreign_keys = ON")
+        mode = str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+        if mode == "wal":
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.execute("PRAGMA journal_mode = DELETE")
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
 def refresh(path: Path, vault: Path, calendars=(), sessions: Path | None = None, source_name="codex",
             archive: Path | None = None, now: dt.datetime | None = None, legacy: Path | None = None,
             life: Path | None = None):
@@ -371,7 +415,7 @@ def refresh(path: Path, vault: Path, calendars=(), sessions: Path | None = None,
             stage = Path(temporary.name)
         try:
             if path.exists():
-                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as old:
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)) as old:
                     if not old.execute("SELECT name FROM sqlite_master WHERE name='event'").fetchone():
                         raise ValueError("Expected a CFV database. Rebuild the old synthetic demo with load.")
                     with closing(sqlite3.connect(stage)) as copy:
@@ -414,6 +458,7 @@ def refresh(path: Path, vault: Path, calendars=(), sessions: Path | None = None,
                     raise ValueError("Source references failed validation")
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 conn.execute("PRAGMA journal_mode = DELETE")
+            ensure_delete_journal(path)
             os.replace(stage, path)
         finally:
             stage.unlink(missing_ok=True)
@@ -459,6 +504,7 @@ def load_demo(path: Path = DEFAULT_DB):
                 conn.execute("UPDATE event SET payload=? WHERE id=?", (json.dumps(payload), event_id))
             conn.execute("INSERT OR REPLACE INTO meta VALUES ('brain_mode', 'synthetic')")
             conn.commit()
+        ensure_delete_journal(path)
         os.replace(temporary / "cfv.sqlite", path)
 
 
