@@ -783,3 +783,108 @@ def test_timeline_hours_person_strip_code_lane_and_self_filter(tmp_path):
 
     with pytest.raises(ValueError):
         store.hours("2026-12-01", "2026-12-20")
+
+
+def test_note_log_filters_facets_and_conversation_links(tmp_path):
+    import datetime as dt
+    from contextlib import closing
+
+    from cfv import db as cdb
+    from cfv.ingest import Batch
+    from cfv_site import record_search
+
+    cited = "conversations/claude-code/2026/11/20261110-1606-aaaa.md"
+    missing = "conversations/codex/2026/11/20261111-0900-bbbb.md"
+    path = cdb.init_db(tmp_path / "notes.sqlite")
+    with closing(cdb.connect(path)) as conn, conn:
+        chats = Batch(conn, "brain-archive:archive", tmp_path / "archive/conversations", "test")
+        chat_id = chats.event("claude-code:aaaa", "brain_conversation", dt.datetime(2026, 11, 10, 13, tzinfo=dt.timezone.utc),
+                              title="Bilun planning", body="We planned the pilot.",
+                              payload={"brain_ref": "session:archive:claude-code:aaaa", "archive_path": cited})
+        # An older export whose path ends the same way: the archive root keeps it apart.
+        older = Batch(conn, "brain-legacy:legacy", tmp_path / "archive/legacy", "test")
+        older_id = older.event("path:old", "brain_conversation", dt.datetime(2025, 1, 1, tzinfo=dt.timezone.utc),
+                               title="Old export", body="Old text.",
+                               payload={"brain_ref": "session:legacy:old", "archive_path": "legacy/" + cited})
+        notes = Batch(conn, "brain-notes", tmp_path / "vault", "test")
+
+        def note(name, day, origin, kind, topic, body="Details.", conversation=None):
+            payload = {"brain_ref": f"note:{name}", "note_path": f"log/2026/{name}", "note_origin": origin,
+                       "note_kind": kind, "topic": topic}
+            if conversation:
+                payload["source_conversation"] = conversation
+            notes.event(name, "brain_note", dt.datetime(2026, 11, day, 10, tzinfo=dt.timezone.utc),
+                        title=f"Note {name}", body=body, payload=payload)
+
+        for day, kind in enumerate(("fact", "lesson", "fact", "event", "fact", "lesson", "fact"), start=1):
+            note(f"d{day}", day, "distilled", kind, "defter" if day == 7 else "bilun", conversation=cited)
+        note("lost", 8, "distilled", "fact", "bilun", conversation=missing)
+        note("agent", 9, "agent", "decision", "fitness")
+        note("hand", 10, "manual", "decision", "bilun", body="Liman toplantısı kararı.")
+        notes.event("path:topics/bilun", "brain_note", dt.datetime(2026, 11, 11, tzinfo=dt.timezone.utc),
+                    title="Bilun", body="Curated page.", payload={"brain_ref": "note:topics/bilun", "note_path": "topics/bilun"})
+
+    def counts(result, facet):
+        return {f["value"]: f["count"] for f in result["facets"][facet]}
+
+    store = Store(path, Decisions(tmp_path / "d.sqlite"))
+    with closing(store.checked_conn()) as conn:
+        find = lambda query="", page=0, **filters: record_search.find_notes(conn, query, "brain", "log", page, filters)
+        everything = find()
+        assert everything["total"] == 10 and len(everything["results"]) == 10
+        assert counts(everything, "origin") == {"distilled": 8, "agent": 1, "manual": 1}
+        assert counts(everything, "topic") == {"bilun": 8, "defter": 1, "fitness": 1}
+        first = everything["results"][0]
+        assert (first["note_origin"], first["note_kind"], first["topic"]) == ("manual", "decision", "bilun")
+
+        distilled = find(origin="distilled")
+        assert distilled["total"] == 8 and {r["note_origin"] for r in distilled["results"]} == {"distilled"}
+        # A facet ignores its own filter, so every origin still shows what choosing it would list.
+        assert counts(distilled, "origin") == {"distilled": 8, "agent": 1, "manual": 1}
+        assert counts(distilled, "kind") == {"fact": 5, "lesson": 2, "event": 1}
+        assert [r["title"] for r in find(origin="agent")["results"]] == ["Note agent"]
+        assert find(kind="decision")["total"] == 2
+        assert find(topic="fitness")["total"] == 1
+        assert [r["title"] for r in find(origin="distilled", topic="defter")["results"]] == ["Note d7"]
+        assert find("liman toplantisi")["total"] == 1
+        assert find(origin="all", kind="", topic="all")["total"] == 10
+        assert "facets" not in find(page=1) and "total" not in find(page=1)
+
+        by_chat = find(conversation=cited)
+        assert by_chat["total"] == 7
+        assert by_chat["conversation"]["id"] == chat_id and by_chat["conversation"]["title"] == "Bilun planning"
+        assert find(conversation=missing)["conversation"] is None
+
+        for filters in ({"origin": "bogus"}, {"kind": "Decision"}, {"topic": "x" * 301}, {"colour": "red"}):
+            with pytest.raises(ValueError):
+                find(**filters)
+        with pytest.raises(ValueError):
+            record_search.find_notes(conn, "", "all", "active", 0, {"origin": "distilled"})
+
+        # Both directions: a distilled note opens its conversation, the conversation lists its newest five notes.
+        d1 = next(r for r in distilled["results"] if r["title"] == "Note d1")
+        view = record_search.read(conn, d1["id"], d1["key"], "", None)
+        source = view["source_conversation"]
+        assert source["path"] == cited and source["record"]["id"] == chat_id
+        assert record_search.read(conn, chat_id, source["record"]["key"], "", None)["kind"] == "brain_conversation"
+        lost = next(r for r in distilled["results"] if r["title"] == "Note lost")
+        assert record_search.read(conn, lost["id"], lost["key"], "", None)["source_conversation"] == {
+            "path": missing, "record": None}
+
+        chat = record_search.read(conn, chat_id, source["record"]["key"], "", None)["distilled_notes"]
+        assert chat["path"] == cited and chat["total"] == 7
+        assert [n["title"] for n in chat["items"]] == ["Note d7", "Note d6", "Note d5", "Note d4", "Note d3"]
+        old = record_search.find(conn, "old text", "chat", "", "", 0)["results"][0]
+        assert old["id"] == older_id
+        assert record_search.read(conn, older_id, old["key"], "", None)["distilled_notes"]["total"] == 0
+
+    with running_server(store, tmp_path) as port:
+        response, _ = login(port)
+        headers = {"Cookie": response.getheader("Set-Cookie").split(";", 1)[0]}
+        response, body = req(port, "GET", "/api/notes?" + urlencode(
+            {"view": "log", "source": "brain", "origin": "distilled", "kind": "all", "topic": "all", "conversation": ""}),
+            headers=headers)
+        assert response.status == 200 and json.loads(body)["total"] == 8
+        for query in ({"view": "active", "origin": "distilled"}, {"view": "log", "kind": "nope"}):
+            response, _ = req(port, "GET", "/api/notes?" + urlencode(query), headers=headers)
+            assert response.status == 400
