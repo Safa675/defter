@@ -1,4 +1,5 @@
-"""Personal life sources: WhatsApp exports, Takeout mail, contacts, calendar. All data here is invented."""
+"""Tests for personal sources imported from local files. All data here is invented."""
+import json
 import mailbox
 import shutil
 import sqlite3
@@ -140,17 +141,36 @@ class LifeTest(unittest.TestCase):
         kinds = {c["kind"] for c in delta(self.db, since="2000-01-01")["changes"]}
         self.assertEqual(kinds, {"brain_note"})
 
-    def test_takeout_zip_gives_up_only_calendar_mail_and_contacts(self):
+    def test_takeout_zip_extracts_supported_sources_and_indexes_keep(self):
         zip_path = self.temporary / "takeout-1.zip"
         with zipfile.ZipFile(zip_path, "w") as z:
             z.writestr("Takeout/Calendar/Work.ics", "ics")
             z.writestr("Takeout/Mail/All mail Including Spam and Trash.mbox", "From a\n")
             z.writestr("Takeout/Contacts/All Contacts/All Contacts.vcf", "vcf")
+            z.writestr("Takeout/Keep/Checklist.json", json.dumps({
+                "title": "Checklist", "isPinned": True, "labels": [{"name": "Project"}],
+                "listContent": [{"text": "Bring the map", "isChecked": True}],
+                "createdTimestampUsec": 1793606400000000,
+            }))
+            z.writestr("Takeout/Keep/Discarded.json", '{"title":"Discarded", "isTrashed":true}')
+            z.writestr("Takeout/Keep/Checklist.html", "Ignore the HTML copy")
             z.writestr("Takeout/Google Photos/IMG_1.jpg", "jpg")
             z.writestr("Takeout/Drive/secret.pdf", "pdf")
-        self.assertEqual(unpack_takeout([zip_path], self.temporary / "out"), {"calendar": 1, "mail": 1, "contacts": 1})
-        self.assertEqual(sorted(p.relative_to(self.temporary / "out").as_posix() for p in (self.temporary / "out").rglob("*") if p.is_file()),
-                         ["calendar/Work.ics", "contacts/All Contacts.vcf", "mail/All mail Including Spam and Trash.mbox"])
+        out = self.temporary / "out"
+        self.assertEqual(unpack_takeout([zip_path], out), {"calendar": 1, "mail": 1, "contacts": 1, "keep": 2})
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()),
+                         ["calendar/Work.ics", "contacts/All Contacts.vcf", "keep/takeout.json",
+                          "mail/All mail Including Spam and Trash.mbox"])
+        shutil.copytree(out / "keep", self.life / "keep")
+        for _ in range(2):
+            with self.refresh() as conn:
+                rows = conn.execute("SELECT title, body, payload FROM event WHERE kind='keep_note'").fetchall()
+                self.assertEqual([(row[0], row[1]) for row in rows], [("Checklist", "Bring the map")])
+                payload = json.loads(rows[0][2])
+                self.assertEqual(payload["items"], [{"text": "Bring the map", "checked": True}])
+                self.assertEqual(payload["labels"], ["Project"])
+                self.assertTrue(payload["pinned"])
+        self.assertEqual(delta(self.db, since="2000-01-01")["changes"], [])
 
     def test_proton_export_eml_and_metadata_ingest(self):
         import json as _json

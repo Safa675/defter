@@ -25,6 +25,7 @@ const loadConnections = (() => {
   const TAB_CTA = {
     mail: 'E-postayı aç',
     records: 'Kayıtlarda ara',
+    notes: 'Notları aç',
     macros: 'Makroları aç',
     tl: 'Zaman çizgisi',
     mx: 'Eşleşmeler',
@@ -167,11 +168,17 @@ const loadConnections = (() => {
     if (!btn) return;
     const tab = btn.dataset.openTab;
     const filter = btn.dataset.openFilter;
-    if (tab === 'records' && filter) {
-      const sel = $('#record-form select[name="source"]');
-      if (sel) sel.value = filter;
-    }
     setTab(tab);
+    if ((tab === 'records' || tab === 'notes') && filter) {
+      const prefix = tab === 'notes' ? 'notes' : 'record';
+      const form = $(`#${prefix}-form`);
+      const sources = form.elements.source;
+      sources.value = filter;
+      if (!$(`#${prefix}-detail`).hidden) $(`#${prefix}-close`).click();
+      if (tab === 'notes') form.elements.view.value = 'active';
+      if (tab === 'notes' || form.elements.q.value.trim()) form.requestSubmit();
+      form.elements.q.focus();
+    }
   }
 
   kpisEl.addEventListener('click', handleNavClick);

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import hmac
 import html
 import json
 import os
@@ -58,17 +59,47 @@ def allowed_origins() -> set[str]:
 LOGIN_HTML = """<!doctype html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Defter — giriş</title><style nonce="{nonce}">
-:root{{color-scheme:dark}}body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#17181c;
-color:#d8d8dc;font:15px/1.4 system-ui,sans-serif}}form{{width:min(320px,calc(100vw - 32px));display:grid;gap:12px}}
-h1{{font-size:18px;font-weight:600;margin:0}}.slogan{{color:#8b8d96;font-style:italic;font-size:13px;margin:-8px 0 4px}}input{{font:inherit;padding:10px 12px;border-radius:8px;
-border:1px solid #3a3c44;background:#202228;color:inherit}}button{{font:inherit;padding:10px;border-radius:8px;
-border:0;background:#6d8cff;color:#0d0f14;font-weight:600;cursor:pointer}}p{{margin:0;color:#ff8f8f;font-size:13px}}
-</style></head><body><form method="post"><h1>Defter</h1><div class="slogan">put yourself in a flash disk</div>{msg}
+:root{{color-scheme:light}}body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f9f8f4;
+color:#252622;font:15px/1.4 system-ui,sans-serif}}form{{box-sizing:border-box;width:min(390px,calc(100vw - 32px));
+display:grid;gap:14px;background:#fffefa;border:1px solid #dedbd1;border-radius:12px;padding:30px}}
+h1{{font:500 40px/1.08 Georgia,serif;letter-spacing:-.04em;margin:0 0 8px}}input{{font:inherit;padding:10px 12px;
+border:1px solid #a6a99e;border-radius:7px;background:#fffefa;color:inherit;min-width:0}}button{{font:inherit;padding:10px;
+border:0;border-radius:7px;background:#254d46;color:#fff;font-weight:600;cursor:pointer}}
+button:hover{{background:#35665c}}:focus-visible{{outline:2px solid #254d46;outline-offset:3px}}
+p{{margin:0;color:#a53846;font-size:13px}}
+</style></head><body><form method="post"><h1>Defter</h1>{msg}
 <input type="password" name="password" autocomplete="current-password" autofocus required aria-label="Şifre"
 placeholder="Şifre"><button>Giriş</button></form></body></html>"""
 
 NOT_CONFIGURED = """<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">
 <title>Defter</title><p>Şifre ayarlanmamış.</p>"""
+
+
+WA_SYNC_BODY_LIMIT = 8 * 1024 * 1024
+
+
+def wa_sync_token(auth_root: Path, *, create: bool = False) -> str | None:
+    """Per-machine 256-bit bearer token for the local WhatsApp Web extension (0600, outside git)."""
+    tok_file = auth_root / "whatsapp-sync.token"
+    try:
+        existing = tok_file.read_text(encoding="utf-8").strip()
+        if len(existing) >= 32:
+            return existing
+    except OSError:
+        pass
+    if not create:
+        return None
+    auth_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tok = secrets.token_urlsafe(32)
+    tmp = tok_file.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(tok + "\n")
+        os.replace(tmp, tok_file)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return tok
 
 
 class App:
@@ -131,9 +162,52 @@ def make_handler(app: App):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
-        def json(self, obj, code: int = 200):
+        def is_direct_loopback(self) -> bool:
+            """Yalnız doğrudan yerel makine bağlantısı; proxy arkasından (X-Real-IP / X-Forwarded-For) gelenleri reddeder."""
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                return False
+            if self.headers.get("X-Real-IP") or self.headers.get("X-Forwarded-For"):
+                return False
+            return True
+
+        def extension_cors_headers(self) -> dict:
+            origin = self.headers.get("Origin") or ""
+            if self.is_direct_loopback() and origin.startswith("chrome-extension://"):
+                return {
+                    "Access-Control-Allow-Origin": origin,
+                    "Access-Control-Allow-Credentials": "true",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Defter-Sync-Token",
+                    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                    "Vary": "Origin",
+                }
+            return {}
+
+        def allow_wa_origin(self) -> bool:
+            if not self.is_direct_loopback():
+                return False
+            origin = self.headers.get("Origin")
+            site = self.headers.get("Sec-Fetch-Site")
+            if origin:
+                if origin.startswith("chrome-extension://"):
+                    return True
+                return origin in app.origins and (site in (None, "same-origin"))
+            return site in (None, "none", "same-origin")
+
+        def valid_wa_token(self) -> bool:
+            expected = wa_sync_token(app.auth.root, create=False)
+            if not expected:
+                return False
+            auth_hdr = (self.headers.get("Authorization") or "").strip()
+            provided = ""
+            if auth_hdr.lower().startswith("bearer "):
+                provided = auth_hdr[7:].strip()
+            if not provided:
+                provided = (self.headers.get("X-Defter-Sync-Token") or "").strip()
+            return bool(provided) and hmac.compare_digest(provided, expected)
+
+        def json(self, obj, code: int = 200, headers: dict | None = None):
             self.send(code, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode(),
-                      "application/json; charset=utf-8")
+                      "application/json; charset=utf-8", headers=headers)
 
         def redirect(self, to: str, headers: dict | None = None):
             self.send(303, b"", headers={"Location": to, **(headers or {})})
@@ -172,6 +246,14 @@ def make_handler(app: App):
             return self.rfile.read(n) if n else b""
 
         # ---------------------------------------------------------- yönlendirme
+        def do_OPTIONS(self):
+            self._t0 = time.monotonic()
+            path = urlsplit(self.path).path
+            cors = self.extension_cors_headers()
+            if path.startswith("/api/whatsapp-web/") and cors:
+                return self.send(204, b"", headers=cors)
+            return self.send(403, b"origin")
+
         def do_HEAD(self):
             self.do_GET()
 
@@ -184,6 +266,10 @@ def make_handler(app: App):
                     return self.send(200, b"User-agent: *\nDisallow: /\n", cache="public, max-age=86400")
                 if path == "/login":
                     return self.login_page(q)
+                if path == "/api/whatsapp-web/status":
+                    return self.wa_web_status()
+                if path == "/api/whatsapp-web/pair":
+                    return self.wa_web_pair()
                 if not app.auth.valid(self.token()):
                     return self.deny(path)
                 return self.authed_get(path, q)
@@ -199,6 +285,15 @@ def make_handler(app: App):
         def do_POST(self):
             self._t0 = time.monotonic()
             path = urlsplit(self.path).path
+            if path == "/api/whatsapp-web/sync":
+                self._body = self.read_body(limit=WA_SYNC_BODY_LIMIT)
+                try:
+                    return self.wa_web_sync()
+                except (ValueError, KeyError, TypeError):
+                    return self.json({"error": "istek"}, 400, headers=self.extension_cors_headers())
+                except Exception as e:  # noqa: BLE001
+                    sys.stderr.write(f"hata {path}: {type(e).__name__}\n")
+                    return self.json({"error": "sunucu"}, 500, headers=self.extension_cors_headers())
             self._body = self.read_body()
             try:
                 if not self.same_origin():
@@ -218,6 +313,61 @@ def make_handler(app: App):
             except Exception as e:  # noqa: BLE001
                 sys.stderr.write(f"hata {path}: {type(e).__name__}\n")
                 return self.json({"error": "sunucu"}, 500)
+
+        # ---------------------------------------------------------- WhatsApp Web yerel eşitleme
+        def _wa_private_life_dir(self) -> Path | None:
+            s = app.store
+            if s.require_synthetic or s.model().synthetic:
+                return None
+            return db.data_dir() / "life"
+
+        def wa_web_pair(self):
+            cors = self.extension_cors_headers()
+            if not self.allow_wa_origin():
+                return self.json({"error": "origin"}, 403, headers=cors)
+            if not app.auth.valid(self.token()):
+                return self.json({"error": "giris"}, 401, headers=cors)
+            life_dir = self._wa_private_life_dir()
+            if life_dir is None:
+                return self.json({"error": "sentetik"}, 503, headers=cors)
+            from defter.whatsapp_web import web_sync_status
+            tok = wa_sync_token(app.auth.root, create=True)
+            status = web_sync_status(life_dir / "whatsapp")
+            return self.json({"ok": True, "token": tok, **status}, headers=cors)
+
+        def wa_web_status(self):
+            cors = self.extension_cors_headers()
+            if not self.allow_wa_origin():
+                return self.json({"error": "origin"}, 403, headers=cors)
+            if not (self.valid_wa_token() or app.auth.valid(self.token())):
+                return self.json({"error": "giris"}, 401, headers=cors)
+            life_dir = self._wa_private_life_dir()
+            if life_dir is None:
+                return self.json({"error": "sentetik"}, 503, headers=cors)
+            from defter.whatsapp_web import web_sync_status
+            status = web_sync_status(life_dir / "whatsapp")
+            with closing(app.store.checked_conn()) as conn:
+                db_count = int(conn.execute("SELECT COUNT(*) FROM event WHERE kind='whatsapp'").fetchone()[0] or 0)
+            return self.json({"ok": True, "dbMessages": db_count, **status}, headers=cors)
+
+        def wa_web_sync(self):
+            cors = self.extension_cors_headers()
+            if not self.allow_wa_origin():
+                return self.json({"error": "origin"}, 403, headers=cors)
+            if not self.valid_wa_token():
+                return self.json({"error": "yetki"}, 401, headers=cors)
+            life_dir = self._wa_private_life_dir()
+            if life_dir is None:
+                return self.json({"error": "sentetik"}, 503, headers=cors)
+            if not self._body:
+                return self.json({"error": "bos"}, 400, headers=cors)
+            payload = json.loads(self._body)
+            if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
+                return self.json({"error": "istek"}, 400, headers=cors)
+            finalize = bool(payload.get("finalize", True))
+            from defter.whatsapp_web import save_web_sync
+            result = save_web_sync(app.store.db_path, life_dir, payload["messages"], finalize=finalize)
+            return self.json({"ok": True, **result}, headers=cors)
 
         # ---------------------------------------------------------- giriş
         def login_page(self, q):
@@ -294,6 +444,11 @@ def make_handler(app: App):
                 with closing(s.checked_conn()) as conn:
                     result = record_search.find(conn, q.get("q", ""), q.get("source", "all"),
                                                 q.get("from", ""), q.get("to", ""), int(q.get("page", 0)))
+                return self.json(result)
+            if path == "/api/notes":
+                with closing(s.checked_conn()) as conn:
+                    result = record_search.find_notes(conn, q.get("q", ""), q.get("source", "all"),
+                                                      q.get("view", "active"), int(q.get("page", 0)))
                 return self.json(result)
             m = re.fullmatch(r"/api/records/(\d+)", path)
             if m:

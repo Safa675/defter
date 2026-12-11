@@ -157,21 +157,35 @@ def _mail_item(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
 
 def _whatsapp_item(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
     st = _event_stats(conn, "e.kind = 'whatsapp'")
-    files = _dir_files(life_dir / "whatsapp" if life_dir else None, (".txt", ".zip"))
+    wa_dir = life_dir / "whatsapp" if life_dir else None
+    files = _dir_files(wa_dir, (".txt", ".zip"))
+    web_file = wa_dir / "web-sync.jsonl" if wa_dir else None
+    web_state_file = wa_dir / "web-sync-state.json" if wa_dir else None
+    has_web = bool(web_file and web_file.is_file() and web_file.stat().st_size > 0)
+    web_synced_at = None
+    if web_state_file and web_state_file.is_file():
+        try:
+            web_synced_at = json.loads(web_state_file.read_text(encoding="utf-8")).get("syncedAt")
+        except (OSError, ValueError):
+            web_synced_at = None
     chats = int(
         conn.execute(
             "SELECT COUNT(DISTINCT json_extract(payload, '$.chat')) FROM event WHERE kind = 'whatsapp'"
         ).fetchone()[0]
         or 0
     )
-    status = "connected" if st["count"] > 0 else ("pending" if files else "disconnected")
+    status = "connected" if st["count"] > 0 else ("pending" if (files or has_web) else "disconnected")
     parts = []
     if chats:
         parts.append(f"{chats} sohbet")
+    if has_web:
+        parts.append("WhatsApp Web eklentisi")
     if files:
         parts.append(f"{len(files)} dışa aktarım dosyası")
-    detail = " · ".join(parts) if parts else "WhatsApp dışa aktarımı bulunamadı"
-    updated = st["updated_at"] or (max((_iso_mtime(f) or "" for f in files), default="") or None)
+    detail = " · ".join(parts) if parts else "WhatsApp eşitlemesi bulunamadı"
+    candidates = [x for x in (st["updated_at"], web_synced_at, _iso_mtime(web_file)) if x]
+    candidates.extend(_iso_mtime(f) for f in files if _iso_mtime(f))
+    updated = max(candidates) if candidates else None
     return {
         "id": "whatsapp",
         "name": "WhatsApp",
@@ -186,8 +200,9 @@ def _whatsapp_item(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
         "filter": "whatsapp" if st["count"] else None,
         "subitems": [],
         "setup": (
-            "WhatsApp > Sohbeti dışa aktar (medyasız) dosyalarını data/private/life/whatsapp/ "
-            "klasörüne bırakıp defter refresh --life çalıştırın."
+            "extensions/whatsapp-web Chrome eklentisini chrome://extensions üzerinden yükleyip "
+            "web.whatsapp.com sekmesinden otomatik eşitleyin; ya da WhatsApp > Sohbeti dışa aktar "
+            "dosyalarını data/private/life/whatsapp/ klasörüne bırakın."
         ),
     }
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cfv.search import fts_query
-from cfv_site.record_search import excerpt, match_span, search_terms, source_key
+from cfv_site.record_search import email_text, excerpt, match_span, search_terms, source_key
 
 PAGE_SIZE = 30
 THREAD_LIMIT = 50
@@ -65,20 +65,11 @@ def _configured_accounts(life_dir: Path | None) -> dict[str, dict]:
     return out
 
 
-def _clean_snippet(body: str | None) -> str:
-    if not body:
-        return ""
-    lines = body.splitlines()
-    while lines and (lines[0].startswith("Kimden: ") or lines[0].startswith("Kime: ")):
-        lines.pop(0)
-    return "\n".join(lines).strip()
-
-
 def _format_row(row: sqlite3.Row, terms: list[str] | None = None) -> dict:
     payload = json.loads(row["payload"] or "{}")
     stamp = dt.datetime.fromisoformat(row["start_utc"])
     local = stamp.astimezone(dt.timezone(dt.timedelta(minutes=row["tz_offset_min"] or 0)))
-    snippet = _clean_snippet(row["body"])
+    snippet = email_text(row["body"])
     subject = row["title"] or ""
     if terms:
         hit = match_span(snippet, terms)

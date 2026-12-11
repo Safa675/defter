@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Defter WhatsApp Web Sync",
+  "version": "1.0.0",
+  "description": "Read-only local incremental sync from your open web.whatsapp.com cache into local Defter (127.0.0.1:3050).",
+  "permissions": [
+    "alarms",
+    "scripting",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://web.whatsapp.com/*",
+    "http://localhost:3050/*",
+    "http://127.0.0.1:3050/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Defter WhatsApp Sync",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

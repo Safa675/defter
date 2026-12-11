@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Defter WhatsApp Sync</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f9f8f4;
+      --card: #fffefa;
+      --ink: #252622;
+      --muted: #676a62;
+      --line: #dedbd1;
+      --accent: #254d46;
+      --accent-hover: #33655c;
+      --ok: #1f6b43;
+      --warn: #a35714;
+      --err: #a53846;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 320px;
+      background: var(--bg);
+      color: var(--ink);
+      font: 13px/1.42 system-ui, -apple-system, sans-serif;
+      padding: 14px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0;
+      font: 600 15px/1.2 Georgia, serif;
+      letter-spacing: -0.02em;
+    }
+    .pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e9ece9;
+      color: var(--muted);
+    }
+    .pill.ok { background: #e1f1e8; color: var(--ok); }
+    .pill.warn { background: #faecd8; color: var(--warn); }
+    .pill.err { background: #f8e2e5; color: var(--err); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .stat-label { font-size: 11px; color: var(--muted); }
+    .stat-val { font-size: 15px; font-weight: 600; }
+    .meta {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+      font-size: 11.5px;
+      color: var(--muted);
+      display: grid;
+      gap: 3px;
+    }
+    .msg {
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      display: none;
+    }
+    .msg.show { display: block; }
+    .msg.ok { background: #e1f1e8; color: var(--ok); }
+    .msg.warn { background: #faecd8; color: var(--warn); }
+    .msg.err { background: #f8e2e5; color: var(--err); }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    button {
+      font: inherit;
+      font-weight: 600;
+      border-radius: 7px;
+      padding: 8px 11px;
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button:hover:not(:disabled):not(.primary) { background: #f1efe7; }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .links {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    a { color: var(--accent); text-decoration: none; font-weight: 500; }
+    a:hover { text-decoration: underline; }
+    details {
+      margin-top: 8px;
+      border-top: 1px solid var(--line);
+      padding-top: 8px;
+    }
+    summary {
+      cursor: pointer;
+      font-size: 11.5px;
+      color: var(--muted);
+      user-select: none;
+    }
+    .field {
+      margin-top: 8px;
+      display: grid;
+      gap: 4px;
+    }
+    .field label { font-size: 11px; color: var(--muted); }
+    .field input[type="text"], .field input[type="number"], .field input[type="password"] {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font: 12px/1.3 ui-monospace, monospace;
+      background: #fff;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Defter · WhatsApp</h1>
+    <span id="pill" class="pill">Checking…</span>
+  </header>
+
+  <div id="banner" class="msg"></div>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <div class="stat-label">Web sync stored</div>
+        <div id="storedCount" class="stat-val">—</div>
+      </div>
+      <div>
+        <div class="stat-label">Chats</div>
+        <div id="chatCount" class="stat-val">—</div>
+      </div>
+    </div>
+    <div class="meta">
+      <div>WhatsApp tab: <strong id="waTabState">—</strong></div>
+      <div>Last message: <strong id="lastMsgTime">—</strong></div>
+      <div>Last sync: <strong id="lastSyncTime">—</strong></div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="syncBtn" class="primary">Sync now</button>
+    <button id="fullBtn" title="Re-read all cached messages from WhatsApp Web IndexedDB">Full resync</button>
+  </div>
+
+  <div class="links">
+    <a id="openDefter" href="http://localhost:3050/#connections" target="_blank">Open Defter</a>
+    <a href="https://web.whatsapp.com/" target="_blank">Open WhatsApp Web</a>
+  </div>
+
+  <details>
+    <summary>Settings</summary>
+    <div class="field">
+      <label for="baseUrl">Defter local URL</label>
+      <input id="baseUrl" type="text" placeholder="http://localhost:3050">
+    </div>
+    <div class="row">
+      <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
+        <input id="autoSync" type="checkbox" checked> Auto-sync
+      </label>
+      <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:4px;">
+        every <input id="intervalMin" type="number" min="5" max="1440" value="30" style="width:56px;"> min
+      </label>
+    </div>
+    <div class="field">
+      <label for="manualToken">Manual token (only if auto-pair fails)</label>
+      <input id="manualToken" type="password" placeholder="auto-paired from Defter login">
+    </div>
+    <div class="row">
+      <span id="saveMsg" style="font-size:11px;color:var(--ok);"></span>
+      <button id="saveBtn">Save</button>
+    </div>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>

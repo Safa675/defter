@@ -10,6 +10,7 @@ from .changes import DeltaResult, delta
 from .maintenance import run
 from .box import LOCKED_MESSAGE, export_box, is_locked, make_locked_stub
 from .github import sync as github_sync
+from .keep import save_browser_keep
 from .life import unpack_takeout
 from .mail import sync as mail_sync
 from .recall import RecallResult, copy_vectors, embed, export_vectors, recall
@@ -135,7 +136,7 @@ def serve(db: Path, google_photos_profile: Path | None = None):
 def main():
     parser = argparse.ArgumentParser(description="Defter: CFV timeline and second-brain memory")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("load", "serve", "refresh", "embed", "copy-vectors", "export-vectors", "export-box", "locked-stub", "life-unpack", "mail-sync", "github-sync", "recall", "read", "delta"):
+    for command in ("load", "serve", "refresh", "embed", "copy-vectors", "export-vectors", "export-box", "locked-stub", "life-unpack", "keep-sync", "mail-sync", "github-sync", "recall", "read", "delta"):
         child = commands.add_parser(command)
         child.add_argument("--db", type=Path, default=DEFAULT_DB)
         if command == "serve":
@@ -150,6 +151,8 @@ def main():
             child.add_argument("--with-life", action="store_true", help="Keep mail, WhatsApp, calendar and contacts too")
         if command == "mail-sync":
             child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder (gmail/accounts)")
+        if command == "keep-sync":
+            child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder for the local Keep snapshot")
         if command == "github-sync":
             child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder (github/commits.jsonl)")
             child.add_argument("--no-github", action="store_true", help="Skip GitHub API, scan local git repos only")
@@ -217,6 +220,10 @@ def main():
             return
         if args.command == "life-unpack":
             print(f"Unpacked into {args.life}: {unpack_takeout(args.zips, args.life)}")
+            return
+        if args.command == "keep-sync":
+            count = save_browser_keep(args.db, args.life / "keep", json.load(sys.stdin))
+            print("Google Keep unchanged" if count is None else f"Indexed {count} Google Keep notes")
             return
         if not args.db.is_file():
             parser.error("Database missing. Run load for the synthetic demo or refresh to import sources.")

@@ -235,7 +235,7 @@ PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static
              "/api/meta", "/api/window?from=2024-01-01&to=2024-02-01", "/api/density?from=2024-01-01&to=2024-02-01",
              "/api/hours?from=2024-01-01&to=2024-01-03", "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01",
              "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
-             "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1",
+             "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1", "/api/notes",
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
              "/api/macros", "/static/blood-pressure.js", "/api/bp", "/api/mail", "/api/mail/1", "/api/connections",
              "/api/event/1", "/olmayan"]
@@ -517,7 +517,8 @@ def test_record_search_opens_exact_indexed_source(tmp_path):
              {"brain_ref": "session:example", "source_file": "archive/conversation.md"}),
             ("whatsapp", 2, "Harbour group", "Liman toplantısı ertelendi.", {"sender": "Ayla"}),
             ("brain_note", 1, "Decision", "Liman toplantısı tutanağı.", {"brain_ref": "note:example"}),
-            ("email", 4, "Old mail", "Liman toplantısı.", {}),
+            ("email", 4, "Liman toplantısı", "Kimden: owner@example.invalid\nToplantı eki.",
+             {"account": "mail@example.invalid", "from": "owner@example.invalid"}),
         ):
             batch = Batch(conn, kind, tmp_path / kind, "test")
             batch.event("fixture", kind, dt.datetime(2026, 11, day, 10, tzinfo=dt.timezone.utc),
@@ -525,16 +526,21 @@ def test_record_search_opens_exact_indexed_source(tmp_path):
     store = Store(path, Decisions(tmp_path / "d.sqlite"))
     with closing(store.checked_conn()) as conn:
         hits = record_search.find(conn, "liman toplantisi", "all", "", "", 0)["results"]
-        assert [item["kind"] for item in hits] == ["brain_conversation", "whatsapp", "brain_note"]
-        assert hits[1]["sender"] == "Ayla"
-        assert hits[0]["preview"][1] == "Liman toplantısı"
+        assert [item["kind"] for item in hits] == ["email", "brain_conversation", "whatsapp", "brain_note"]
+        mail, task, msg, _note = hits
+        assert msg["sender"] == "Ayla"
+        assert task["preview"][1] == "Liman toplantısı"
+        assert mail["preview"][1] == "Liman toplantısı"
+        assert record_search.find(conn, "owner", "email", "", "", 0)["results"][0]["id"] == mail["id"]
+        view = record_search.read(conn, mail["id"], mail["key"], "liman", None)
+        assert view["from"] == "owner@example.invalid" and view["account"] == "mail@example.invalid"
+        assert "".join(view["body"]) == "Toplantı eki."
+        assert record_search.read(conn, mail["id"], task["key"], "liman", None) is None
         assert record_search.find(conn, "liman", "note", "2026-11-02", "", 0)["results"] == []
-        task = hits[0]
         view = record_search.read(conn, task["id"], task["key"], "liman toplantisi", None)
         assert view["offset"] > 12000 and view["body"][1] == "Liman toplantısı"
         assert view["source"] == "archive/conversation.md" and view["reference"] == "session:example"
         assert record_search.read(conn, task["id"], "stale", "liman", None) is None
-        msg = hits[1]
         view = record_search.read(conn, msg["id"], msg["key"], "liman", None)
         assert "".join(view["body"]) == "Liman toplantısı ertelendi."
         assert view["sender"] == "Ayla"

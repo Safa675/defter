@@ -1,20 +1,28 @@
 'use strict';
 
-(() => {
-  const form = $('#record-form');
-  const status = $('#record-status');
-  const results = $('#record-results');
-  const more = $('#record-more');
-  const detail = $('#record-detail');
-  const body = $('#record-body');
-  const close = $('#record-close');
-  const columns = $('.record-columns');
+function setupRecordView(tab, prefix) {
+  const browsingNotes = tab === 'notes';
+  const hash = '#' + tab;
+  const get = name => $(`#${prefix}-${name}`);
+  const form = get('form');
+  const status = get('status');
+  const results = get('results');
+  const more = get('more');
+  const detail = get('detail');
+  const body = get('body');
+  const close = get('close');
+  const columns = $('.record-columns', $(hash));
+  const list = $('.record-list', columns);
+  const dates = $('.record-dates', form);
+  const dateCount = $('#record-date-count');
   const KIND = {
     whatsapp: ['WhatsApp', 'wa'],
     brain_conversation: ['AI sohbeti', 'ai'],
     brain_session: ['AI sohbeti', 'ai'],
-    brain_note: ['Not', 'note'],
-    note: ['Not', 'note'],
+    brain_note: ['Second Brain', 'note'],
+    note: ['Second Brain', 'note'],
+    keep_note: ['Google Keep', 'keep'],
+    email: ['E-posta', 'email'],
   };
   let searchParams;
   let nextPage;
@@ -33,35 +41,45 @@
   }
 
   function dateLabel(record) {
+    if (record.kind === 'keep_note' && !record.has_edit_date) return `İçe aktarıldı · ${fmtD(record.day)}`;
     return [fmtD(record.day), record.time].filter(Boolean).join(' · ');
+  }
+
+  function recordMeta(record) {
+    return `<span class="record-meta">${label(record)}<time datetime="${esc(record.day)}">${esc(dateLabel(record))}</time>
+      ${record.pinned ? '<span>Sabit</span>' : ''}${record.archived ? '<span>Arşiv</span>' : ''}</span>`;
   }
 
   function hideDetail(restoreFocus = false) {
     detailRequest?.abort();
     detail.hidden = true;
     columns.classList.remove('with-detail');
+    if (location.hash.match(RECORD_HASH)?.[1] === tab) history.replaceState(null, '', hash);
     if (selected) {
       selected.removeAttribute('aria-current');
       if (restoreFocus) selected.focus({ preventScroll: true });
-    }
+    } else if (restoreFocus) form.elements.q.focus({ preventScroll: true });
     selected = null;
   }
 
   function addResult(record) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'record-result';
-    button.innerHTML = `<span class="record-meta">${label(record)}<span>${esc(dateLabel(record))}</span></span>
+    const link = document.createElement('a');
+    link.href = `${hash}/${record.id}/${record.key}`;
+    link.className = 'record-result';
+    link.innerHTML = `${recordMeta(record)}
       <strong>${esc(record.title || 'Başlıksız kayıt')}</strong>
-      ${record.sender ? `<span class="muted">${esc(record.sender)}</span>` : ''}
-      <span class="record-excerpt">${marked(record.preview)}</span>`;
-    button.addEventListener('click', () => {
+      ${record.sender ? `<span class="record-sender">${esc(record.sender)}</span>` : ''}
+      ${record.preview.some(Boolean) ? `<span class="record-excerpt">${marked(record.preview)}</span>` : ''}`;
+    link.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
       selected?.removeAttribute('aria-current');
-      selected = button;
+      selected = link;
       selected.setAttribute('aria-current', 'true');
-      openRecord(record);
+      history.replaceState(null, '', link.hash);
+      openRecord(record, searchParams.get('q'));
     });
-    results.append(button);
+    results.append(link);
   }
 
   async function loadResults(page) {
@@ -72,12 +90,13 @@
     more.disabled = true;
     status.textContent = 'Aranıyor…';
     try {
-      const response = await api('/api/records?' + params, { signal: request.signal });
+      const response = await api(`/api/${tab}?` + params, { signal: request.signal });
       if (request.signal.aborted) return;
       response.results.forEach(addResult);
       nextPage = response.next;
       const count = results.childElementCount;
-      status.textContent = count ? `${count} kayıt gösteriliyor` : 'Eşleşen kayıt bulunamadı.';
+      status.textContent = count ? browsingNotes ? `${count} not gösteriliyor` : `${count} sonuç · En yeni önce`
+        : browsingNotes ? 'Bu görünümde not bulunamadı.' : 'Eşleşen kayıt bulunamadı.';
       more.hidden = nextPage === null;
     } catch (error) {
       if (!request.signal.aborted) status.textContent = 'Arama tamamlanamadı. Tekrar deneyin.';
@@ -86,10 +105,38 @@
     }
   }
 
-  async function openRecord(record, offset = null) {
+  function highlightNote(text, hit) {
+    if (!hit) return;
+    const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const at = node.data.indexOf(hit);
+      if (at === -1) continue;
+      const mark = document.createElement('mark');
+      const original = node.splitText(at);
+      original.splitText(hit.length);
+      mark.textContent = original.data;
+      original.replaceWith(mark);
+      return;
+    }
+  }
+
+  function mailHeaders(item) {
+    const fields = [['Kimden', item.from], ['Kime', item.to], ['Hesap', item.account]];
+    return `<dl class="record-envelope">${fields.filter(([, value]) => value).map(([term, value]) =>
+      `<div><dt>${term}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
+  }
+
+  function keepChecklist(items) {
+    return `<ul class="keep-checklist">${items.map(item => `<li><label>
+      <input type="checkbox" disabled ${item.checked ? 'checked' : ''}><span>${esc(item.text)}</span>
+    </label></li>`).join('')}</ul>`;
+  }
+
+  async function openRecord(record, query = '', offset = null) {
     detailRequest?.abort();
     const request = detailRequest = new AbortController();
-    const params = new URLSearchParams({ key: record.key, q: searchParams.get('q') });
+    const params = new URLSearchParams({ key: record.key, q: query });
     if (offset !== null) params.set('offset', offset);
     detail.hidden = false;
     columns.classList.add('with-detail');
@@ -99,21 +146,46 @@
     try {
       const item = await api(`/api/records/${record.id}?${params}`, { signal: request.signal });
       if (request.signal.aborted) return;
-      body.innerHTML = `<div class="record-meta">${label(item)}<span>${esc(dateLabel(item))}</span></div>
+      const isMail = item.kind === 'email';
+      const isNote = typeof item.html === 'string';
+      const checklist = item.items?.length && item.offset === 0 && item.next === null ? keepChecklist(item.items) : '';
+      body.innerHTML = `${recordMeta(item)}
         <h2>${esc(item.title || 'Başlıksız kayıt')}</h2>
-        ${item.sender ? `<p class="muted">${esc(item.sender)}</p>` : ''}
-        ${item.source ? `<p class="record-source"><span>Kaynak</span><code>${esc(item.source)}</code></p>` : ''}
-        ${item.reference ? `<p class="record-source"><span>Defter referansı</span><code>${esc(item.reference)}</code></p>` : ''}
-        <div class="record-text">${marked(item.body)}</div>
+        ${isMail ? mailHeaders(item) : item.sender ? `<p class="record-byline">${esc(item.sender)}</p>` : ''}
+        ${item.labels?.length ? `<p class="record-byline">${esc(item.labels.join(' · '))}</p>` : ''}
+        ${isMail ? '<p class="record-extract-label">E-posta alıntısı</p>' : ''}
+        <div class="record-text${isNote ? ' record-markdown' : ''}">${checklist || (isNote ? item.html : item.body.some(Boolean) ?
+          marked(item.body) : '<span class="record-byline">Bu kayıtta metin yok.</span>')}</div>
         ${item.prev !== null || item.next !== null ? `<div class="record-pages">
-          <button type="button" id="record-prev" ${item.prev === null ? 'disabled' : ''}>Önceki bölüm</button>
-          <button type="button" id="record-next" ${item.next === null ? 'disabled' : ''}>Sonraki bölüm</button>
+          <button type="button" data-record-prev ${item.prev === null ? 'disabled' : ''}>Önceki bölüm</button>
+          <button type="button" data-record-next ${item.next === null ? 'disabled' : ''}>Sonraki bölüm</button>
           <small>${item.offset + 1}–${item.end} / ${item.total} karakter</small>
-        </div>` : ''}`;
-      $('#record-prev')?.addEventListener('click', () => openRecord(record, item.prev));
-      $('#record-next')?.addEventListener('click', () => openRecord(record, item.next));
-      const match = $('mark', body);
-      if (match) detail.scrollTop = Math.max(0, match.getBoundingClientRect().top - detail.getBoundingClientRect().top - 150);
+        </div>` : ''}
+        ${item.original ? `<a class="keep-original" href="${esc(item.original)}" target="_blank" rel="noopener noreferrer">Google Keep’te aç</a>` : ''}
+        ${item.source || item.reference ? `<details class="record-provenance">
+          <summary>Kaynak bilgisi</summary>
+          ${item.source ? `<p class="record-source"><span>Yerel dosya</span><code>${esc(item.source)}</code></p>` : ''}
+          ${item.reference ? `<p class="record-source"><span>Defter referansı</span><code>${esc(item.reference)}</code></p>` : ''}
+          ${item.imported_day ? `<p class="record-source"><span>İçe aktarım tarihi</span><time datetime="${esc(item.imported_day)}">${esc(fmtD(item.imported_day))}</time></p>` : ''}
+        </details>` : ''}`;
+      $('[data-record-prev]', body)?.addEventListener('click', () => openRecord(record, query, item.prev));
+      $('[data-record-next]', body)?.addEventListener('click', () => openRecord(record, query, item.next));
+      if (checklist) highlightNote($('.keep-checklist', body), item.body[1]);
+      if (isNote) {
+        const text = $('.record-markdown', body);
+        for (const link of text.querySelectorAll('a')) {
+          if (!/^https?:\/\//i.test(link.getAttribute('href') || '')) link.removeAttribute('href');
+          else {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+          }
+        }
+        highlightNote(text, item.body[1]);
+      }
+      const match = $('.record-text mark', body);
+      if (match && match.getBoundingClientRect().bottom > detail.getBoundingClientRect().bottom - 24) {
+        detail.scrollTop += match.getBoundingClientRect().top - detail.getBoundingClientRect().top - 150;
+      }
     } catch (error) {
       if (!request.signal.aborted) body.textContent = 'Kaynak açılamadı. Kayıt değişmiş olabilir. Aramayı yenileyin.';
     }
@@ -121,13 +193,18 @@
 
   form.addEventListener('submit', event => {
     event.preventDefault();
+    startSearch();
+  });
+
+  function startSearch({ preserveDetail = false } = {}) {
     searchRequest?.abort();
-    hideDetail();
+    if (!preserveDetail) hideDetail();
     searchParams = new URLSearchParams(new FormData(form));
     results.replaceChildren();
+    list.scrollTop = 0;
     nextPage = null;
     more.hidden = true;
-    if (!searchParams.get('q').trim()) {
+    if (!browsingNotes && !searchParams.get('q').trim()) {
       status.textContent = 'Bir arama terimi yazın.';
       return;
     }
@@ -136,11 +213,49 @@
       status.textContent = 'Başlangıç tarihi bitiş tarihinden sonra olamaz.';
       return;
     }
+    if (dates) dates.open = false;
     loadResults(0);
+  }
+
+  form.addEventListener('change', event => {
+    if (browsingNotes && event.target.name === 'view') {
+      const mode = form.elements.view.value;
+      form.elements.source.value = mode === 'archive' ? 'keep' : mode === 'log' ? 'brain' : 'all';
+      form.requestSubmit();
+    } else if (event.target.name === 'source' && (browsingNotes || form.elements.q.value.trim())) {
+      if (browsingNotes) form.elements.view.value = 'active';
+      form.requestSubmit();
+    }
+    if (dateCount && event.target.type === 'date') {
+      const count = [form.elements.from.value, form.elements.to.value].filter(Boolean).length;
+      dateCount.hidden = !count;
+      dateCount.textContent = `· ${count}`;
+    }
   });
+
+  function openLinkedRecord() {
+    const route = location.hash.match(RECORD_HASH);
+    if (route?.[1] !== tab) return;
+    selected?.removeAttribute('aria-current');
+    selected = [...results.children].find(link => link.hash === location.hash) || null;
+    selected?.setAttribute('aria-current', 'true');
+    openRecord({ id: route[2], key: route[3] }, selected ? searchParams.get('q') : '');
+  }
+
+  document.addEventListener('defter:tab', event => {
+    if (event.detail !== tab) return;
+    const linked = location.hash.match(RECORD_HASH)?.[1] === tab;
+    if (!linked) hideDetail();
+    if (browsingNotes && !searchParams) startSearch({ preserveDetail: linked });
+  });
+  document.addEventListener('DOMContentLoaded', openLinkedRecord);
+  window.addEventListener('hashchange', openLinkedRecord);
   more.addEventListener('click', () => { if (nextPage !== null) loadResults(nextPage); });
   close.addEventListener('click', () => hideDetail(true));
   detail.addEventListener('keydown', event => {
     if (event.key === 'Escape') hideDetail(true);
   });
-})();
+}
+
+setupRecordView('records', 'record');
+setupRecordView('notes', 'notes');

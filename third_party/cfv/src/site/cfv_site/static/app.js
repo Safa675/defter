@@ -276,7 +276,7 @@ function drawLanePill(label, y, laneH, col) {
   ctx.font = '600 10px system-ui, sans-serif';
   const tw = ctx.measureText(label).width;
   const pw = tw + 16;
-  ctx.fillStyle = 'rgba(23,24,28,0.84)';
+  ctx.fillStyle = hexA(S.colors.bg2, 0.9);
   roundRect(6, y, pw, laneH, 3);
   ctx.fill();
   ctx.fillStyle = col;
@@ -392,7 +392,7 @@ function drawErasAndMilestones(sm) {
     for (const p of placed) {
       const col = catCol(p.ms.category);
       const isHover = S.hoverMs === p.ms;
-      ctx.fillStyle = isHover ? C.bg3 : 'rgba(31,32,38,0.92)';
+      ctx.fillStyle = isHover ? C.bg3 : C.bg2;
       roundRect(p.px0, p.py, p.pw, p.pillH, 6);
       ctx.fill();
       ctx.strokeStyle = hexA(col, isHover ? 1.0 : (p.tier1 ? 0.7 : 0.4));
@@ -423,7 +423,7 @@ function paint() {
   const bs = S.density.buckets || [];
   for (let i = 0; i < sm.lanes.length; i++) {
     const y = sm.topY + i * sm.pitch;
-    ctx.fillStyle = 'rgba(255,255,255,0.025)';
+    ctx.fillStyle = C.bg3;
     ctx.fillRect(0, y, W, sm.laneH);
   }
   if (hourMode) {
@@ -494,7 +494,7 @@ function paint() {
   if (S.pinned.length) {
     for (let i = 0; i < S.pinned.length; i++) {
       const p = S.pinned[i], y = sm.pinTopY + i * sm.pitch, col = C[p.color];
-      ctx.fillStyle = 'rgba(255,255,255,0.025)';
+      ctx.fillStyle = C.bg3;
       ctx.fillRect(0, y, W, sm.laneH);
       const pbs = p.buckets || [];
       if (pbs.length) {
@@ -1220,10 +1220,17 @@ $('#mx').addEventListener('click', async e => {
 
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
-  tl: 'Zaman çizgisi', records: 'Kayıt ara', mail: 'E-posta',
+  tl: 'Zaman çizgisi', records: 'Arama', notes: 'Notlar', mail: 'E-posta',
   macros: 'Makrolar', bp: 'Tansiyon', connections: 'Bağlantılar', mx: 'Eşleşmeler',
 };
-const HASH_TABS = new Set(['#records', '#mail', '#macros', '#bp', '#connections', '#mx']);
+const HASH_TABS = new Set(['#records', '#notes', '#mail', '#macros', '#bp', '#connections', '#mx']);
+const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
+const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
+
+function tabFromHash(hash) {
+  if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
+  return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'records');
+}
 
 function setMenuOpen(open) {
   const sb = $('#sidebar');
@@ -1240,10 +1247,16 @@ if ($('#menu-close')) $('#menu-close').addEventListener('click', () => setMenuOp
 if ($('#sidebar-backdrop')) $('#sidebar-backdrop').addEventListener('click', () => setMenuOpen(false));
 
 function setTab(tab) {
-  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === tab);
+  for (const b of document.querySelectorAll('.tabs button')) {
+    const active = b.dataset.tab === tab;
+    b.classList.toggle('on', active);
+    if (active) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
   $('#tl').hidden = tab !== 'tl';
   $('#mx').hidden = tab !== 'mx';
   $('#records').hidden = tab !== 'records';
+  $('#notes').hidden = tab !== 'notes';
   $('#mail').hidden = tab !== 'mail';
   $('#macros').hidden = tab !== 'macros';
   $('#bp').hidden = tab !== 'bp';
@@ -1252,9 +1265,8 @@ function setTab(tab) {
   const mobTitle = $('#mob-title');
   if (mobTitle) mobTitle.textContent = TAB_TITLES[tab] || 'Defter';
   setMenuOpen(false);
-  if (tab === 'records') {
-    history.replaceState(null, '', '#records');
-    $('#record-form input[type="search"]').focus();
+  if (tab === 'records' || tab === 'notes') {
+    if (location.hash.match(RECORD_HASH)?.[1] !== tab) history.replaceState(null, '', '#' + tab);
   } else if (tab === 'mail') {
     history.replaceState(null, '', '#mail');
     loadMail();
@@ -1269,16 +1281,32 @@ function setTab(tab) {
     loadConnections();
   } else if (tab === 'mx') {
     history.replaceState(null, '', '#mx');
-  } else if (HASH_TABS.has(location.hash)) {
-    history.replaceState(null, '', S.meta?.first ? `#${toD(S.t0)}..${toD(S.t1)}` : location.pathname);
   }
   closePanel(); S.selected = null;
-  if (tab === 'mx') loadMatches(); else if (tab === 'tl' && S.meta?.first) resize();
+  if (tab === 'mx') loadMatches();
+  if (tab === 'tl') showTimeline();
+  document.dispatchEvent(new CustomEvent('defter:tab', { detail: tab }));
 }
-for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => setTab(b.dataset.tab);
-window.addEventListener('hashchange', () => {
-  if (HASH_TABS.has(location.hash)) setTab(location.hash.slice(1));
-});
+for (const b of document.querySelectorAll('.tabs button')) {
+  b.onclick = () => {
+    setTab(b.dataset.tab);
+    if (b.dataset.tab === 'records' && $('#record-detail').hidden) $('#record-form input[type="search"]').focus();
+  };
+}
+window.addEventListener('hashchange', () => setTab(tabFromHash(location.hash)));
+
+function showTimeline() {
+  const range = location.hash.match(TIMELINE_HASH);
+  if (!range) history.replaceState(null, '', '#tl');
+  if (!S.meta?.first) {
+    $('#span').textContent = S.meta ? 'Veri yok.' : '';
+    return;
+  }
+  const end = toT(S.meta.last) + 7 * DAY;
+  resize();
+  if (range) setView(toT(range[1]), toT(range[2]), false);
+  else setView(S.t0 || end - 365 * DAY, S.t0 ? S.t1 : end, false);
+}
 
 function buildFilters() {
   $('#filters').innerHTML = Object.entries(TYPES).map(([k, t]) =>
@@ -1340,19 +1368,12 @@ async function refreshMeta() {
 document.addEventListener('DOMContentLoaded', async function init() {
   loadColors();
   buildFilters();
+  const tab = tabFromHash(location.hash);
+  setTab(tab);
+  if (tab !== 'connections') loadConnectionsCount();
   await refreshMeta();
-  const hash = location.hash;
-  if (S.meta.first) {
-    resize();
-    window.addEventListener('resize', () => { if (!$('#tl').hidden) resize(); });
-    const h = hash.match(/^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/);
-    if (h) setView(toT(h[1]), toT(h[2]), false);
-    else { const t1 = toT(S.meta.last) + 7 * DAY; setView(t1 - 365 * DAY, t1, false); }
-  } else {
-    $('#span').textContent = 'Veri yok.';
-  }
-  if (HASH_TABS.has(hash)) setTab(hash.slice(1));
-  if (hash !== '#connections') loadConnectionsCount();
+  if (!$('#tl').hidden) showTimeline();
+  window.addEventListener('resize', () => { if (!$('#tl').hidden) resize(); });
 });
 
 async function loadConnectionsCount() {

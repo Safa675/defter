@@ -5,7 +5,9 @@ Layout of the life folder (default data/private/life, outside git):
     mail/*.mbox         Takeout > Mail. Only headers and a 200-character snippet are kept, never whole bodies.
     gmail/<address>/    written by `defter mail-sync` (defter.mail, IMAP), same limits. Use this or mbox, not both.
     contacts/*.vcf      Takeout > Contacts, or any vCard export
+    keep/*.json         Google Keep snapshots
     whatsapp/*.txt|zip  WhatsApp "Export chat" files (without media)
+    whatsapp/web-sync.jsonl  optional, written by extensions/whatsapp-web on 127.0.0.1
     me.txt              optional, one per line: your WhatsApp display names and e-mail addresses
 `refresh --life` reads the folder on the machine that runs it. The VPS refresh never gets this folder, and the
 change log hides these kinds from `delta`, so agents served from the VPS see none of it.
@@ -32,6 +34,8 @@ from cfv.sources.contacts import e164, whatsapp_jid
 from cfv.timeutil import DEFAULT_TZ
 
 from . import github as github_source
+from .keep import ingest_keep, save_takeout
+from .whatsapp_web import load_web_messages
 
 IMPORTER = "defter.life@1"
 SNIPPET = 200
@@ -124,11 +128,67 @@ def whatsapp_chats(folder: Path) -> dict[str, list[dict]]:
     return {chat: [m for rows in keyed.values() for m in rows] for chat, keyed in merged.items()}
 
 
+def _wa_dedupe_text(text: str, msg_type: str) -> str:
+    if msg_type == "media":
+        return "[medya]"
+    if msg_type == "deleted":
+        return "[silinmiş mesaj]"
+    return " ".join(text.translate(_INVISIBLE).split())
+
+
 def ingest_whatsapp(conn, folder: Path, me: set[str] = frozenset()) -> dict:
     batch = Batch(conn, "whatsapp-export", folder, IMPORTER)
     drop_other_snapshots(conn, "whatsapp-export", batch.source_id)
-    stats = {"chats": 0, "messages": 0, "skipped_system": 0}
+    stats = {"chats": 0, "messages": 0, "skipped_system": 0, "web_messages": 0, "deduped_exports": 0}
     mine = {norm(n) for n in me}
+
+    web_messages = load_web_messages(folder)
+    seen_chats: set[str] = set()
+    web_keys: Counter[tuple[str, str, str]] = Counter()
+    phones_for_name: dict[str, set[str]] = {}
+    for wm in web_messages:
+        if wm["phone"]:
+            person_name = wm["chat"] if wm["chat_type"] == "dm" else (wm["sender"] or "")
+            if person_name:
+                phones_for_name.setdefault(norm(person_name), set()).add(whatsapp_jid(wm["phone"]))
+    unique_phone_jid = {k: next(iter(v)) for k, v in phones_for_name.items() if len(v) == 1}
+
+    for wm in web_messages:
+        ts = dt.datetime.fromtimestamp(wm["t"], tz=DEFAULT_TZ)
+        chat = wm["chat"]
+        kind = wm["chat_type"]
+        from_me = bool(wm["from_me"])
+        sender = wm["sender"] or (None if from_me else chat)
+        seen_chats.add(norm(chat))
+
+        minute_key = ts.replace(second=0, microsecond=0).isoformat()
+        text_key = _wa_dedupe_text(wm["text"], wm["type"])
+        web_keys[(norm(chat), minute_key, text_key)] += 1
+        if wm["type"] == "media" and wm["text"] and not wm["text"].startswith("["):
+            web_keys[(norm(chat), minute_key, " ".join(wm["text"].translate(_INVISIBLE).split()))] += 1
+
+        eid = batch.event(
+            f"waweb:{wm['id']}", "whatsapp", ts, title=chat,
+            tz_offset_min=int(ts.utcoffset().total_seconds() // 60),
+            body=wm["text"],
+            payload={
+                "chat": chat,
+                "chat_type": kind,
+                "chat_jid": wm["chat_jid"],
+                "from_me": from_me,
+                "sender": sender,
+                "type": wm["type"],
+                "source_tag": "whatsapp-web",
+            },
+        )
+        if not from_me:
+            person = chat if kind == "dm" else (wm["sender"] or wm["sender_jid"] or chat)
+            alias = whatsapp_jid(wm["phone"]) if wm["phone"] else unique_phone_jid.get(norm(person), f"export:{person}")
+            batch.link_person(eid, batch.person(alias, person, "whatsapp"),
+                              "counterpart" if kind == "dm" else "sender")
+        stats["messages"] += 1
+        stats["web_messages"] += 1
+
     for chat, messages in sorted(whatsapp_chats(folder).items()):
         senders = Counter(m["sender"] for m in messages if m["sender"])
         kind = "group" if len(senders) > 2 else "dm"
@@ -137,31 +197,41 @@ def ingest_whatsapp(conn, folder: Path, me: set[str] = frozenset()) -> dict:
             theirs = {s for s in senders if norm(s) == norm(chat) or norm(chat) in norm(s) or norm(s) in norm(chat)}
             rest = set(senders) - theirs
             own = rest if theirs and len(rest) == 1 else set()
-        stats["chats"] += 1
+        seen_chats.add(norm(chat))
         seen: dict[str, int] = {}
         for m in sorted(messages, key=lambda x: x["t"]):
             if m["sender"] is None:
                 stats["skipped_system"] += 1
+                continue
+            low = m["text"].lower()
+            media = low.startswith("<") and low in _MEDIA or any(low.endswith(x) for x in _MEDIA)
+            deleted = low in _DELETED
+            msg_type = "media" if media else "deleted" if deleted else "text"
+            body = "[medya]" if media and low in _MEDIA else ("[silinmiş mesaj]" if deleted else m["text"])
+            minute_key = m["t"].replace(second=0, microsecond=0).isoformat()
+            dkey = (norm(chat), minute_key, _wa_dedupe_text(body, msg_type))
+            if web_keys.get(dkey, 0) > 0:
+                web_keys[dkey] -= 1
+                stats["deduped_exports"] += 1
                 continue
             digest = hashlib.sha1(f"{m['sender']}\0{m['text']}".encode()).hexdigest()[:10]
             ext = f"{chat}/{m['t'].isoformat()}/{digest}"
             seen[ext] = seen.get(ext, 0) + 1
             if seen[ext] > 1:
                 ext += f"#{seen[ext]}"
-            low = m["text"].lower()
-            media = low.startswith("<") and low in _MEDIA or any(low.endswith(x) for x in _MEDIA)
-            deleted = low in _DELETED
             from_me = m["sender"] in own if own else None
             eid = batch.event(
                 ext, "whatsapp", m["t"], title=chat, tz_offset_min=int(m["t"].utcoffset().total_seconds() // 60),
-                body="[medya]" if media and low in _MEDIA else ("[silinmiş mesaj]" if deleted else m["text"]),
+                body=body,
                 payload={"chat": chat, "chat_type": kind, "chat_jid": f"export:{chat}", "from_me": from_me,
-                         "sender": m["sender"], "type": "media" if media else "deleted" if deleted else "text"})
+                         "sender": m["sender"], "type": msg_type})
             if not from_me:
                 person = chat if kind == "dm" else m["sender"]
-                batch.link_person(eid, batch.person(f"export:{person}", person, "whatsapp"),
+                alias = unique_phone_jid.get(norm(person), f"export:{person}")
+                batch.link_person(eid, batch.person(alias, person, "whatsapp"),
                                   "counterpart" if kind == "dm" else "sender")
             stats["messages"] += 1
+    stats["chats"] = len(seen_chats)
     return stats
 
 
@@ -405,20 +475,31 @@ def ingest_life(conn, folder: Path) -> dict:
         stats["calendar"] = calendar_ics.ingest(conn, files)
     if (folder / "github" / "commits.jsonl").is_file():
         stats["github"] = github_source.ingest(conn, folder / "github")
+    keep_count = ingest_keep(conn, folder / "keep")
+    if keep_count is not None:
+        stats["keep"] = keep_count
     return stats
 
 
 _TAKEOUT = ((re.compile(r"(^|/)Calendar/[^/]+\.ics$", re.I), "calendar"),
             (re.compile(r"(^|/)Mail/[^/]+\.mbox$", re.I), "mail"),
             (re.compile(r"(^|/)Contacts/.+\.vcf$", re.I), "contacts"))
+_KEEP_TAKEOUT = re.compile(r"(^|/)Keep/[^/]+\.json$", re.I)
 
 
 def unpack_takeout(zips: list[Path], folder: Path) -> dict[str, int]:
-    """Copy the calendar, mail and contact files out of Takeout zips into the life folder; skip everything else."""
+    """Read the supported personal sources from Takeout archives."""
     counts = Counter()
+    keep_notes = []
     for number, path in enumerate(zips):
         with zipfile.ZipFile(path) as z:
             for info in z.infolist():
+                if _KEEP_TAKEOUT.search(info.filename):
+                    with z.open(info) as src:
+                        note = json.load(src)
+                    if isinstance(note, dict) and ("textContent" in note or "listContent" in note or "title" in note):
+                        keep_notes.append({**note, "exportName": Path(info.filename).name})
+                    continue
                 for pattern, target in _TAKEOUT:
                     if pattern.search(info.filename):
                         dest = folder / target / (Path(info.filename).name if number == 0 else f"{number}-{Path(info.filename).name}")
@@ -427,4 +508,7 @@ def unpack_takeout(zips: list[Path], folder: Path) -> dict[str, int]:
                             shutil.copyfileobj(src, out)
                         counts[target] += 1
                         break
+    if keep_notes:
+        save_takeout(folder / "keep", keep_notes)
+        counts["keep"] = len(keep_notes)
     return dict(counts)

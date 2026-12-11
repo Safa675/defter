@@ -7,22 +7,29 @@ import json
 import re
 import sqlite3
 import unicodedata
+from urllib.parse import urlsplit
 
 from cfv.db import fold_tr
 from cfv.search import fts_query
+from markdown_it import MarkdownIt
 
 SOURCES = {
     "whatsapp": ("whatsapp",),
     "chat": ("brain_conversation", "brain_session"),
-    "note": ("brain_note", "note"),
+    "note": ("brain_note", "note", "keep_note"),
+    "email": ("email",),
 }
 KINDS = tuple(kind for kinds in SOURCES.values() for kind in kinds)
 PAGE_SIZE = 30
 READ_SIZE = 12000
 WORDS = re.compile(r"[^\W_]+")
+NOTE_MARKDOWN = MarkdownIt("js-default").disable("image")
+MAIL_CSS = re.compile(r"(?:[.#][\w-]+(?:\s*,\s*[.#][\w-]+)*\s*\{[^{}]*\}\s*){2,}"
+                      r"(?:[.#][\w-]+\s*\{[^{}]*$)?")
 SELECT = """SELECT e.id, e.kind, e.local_date, e.start_utc, e.tz_offset_min, e.time_quality,
                    e.title, e.body, e.payload, e.external_id, s.kind AS source_kind, s.raw_path
             FROM event e JOIN source s ON s.id=e.source_id"""
+NOTE_SOURCES = {"all": SOURCES["note"], "brain": ("brain_note", "note"), "keep": ("keep_note",)}
 
 
 def search_terms(query: str) -> list[str]:
@@ -80,50 +87,97 @@ def source_key(row: sqlite3.Row) -> str:
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
 
 
+def email_text(body: str | None) -> str:
+    lines = (body or "").splitlines()
+    while lines and lines[0].startswith(("Kimden: ", "Kime: ")):
+        lines.pop(0)
+    # Older exports sometimes included a stylesheet in the indexed excerpt.
+    return MAIL_CSS.sub("", "\n".join(lines)).strip()
+
+
 def summary(row: sqlite3.Row) -> dict:
     payload = json.loads(row["payload"] or "{}")
     stamp = dt.datetime.fromisoformat(row["start_utc"])
     local = stamp.astimezone(dt.timezone(dt.timedelta(minutes=row["tz_offset_min"] or 0)))
-    return {
+    item = {
         "id": row["id"], "key": source_key(row), "kind": row["kind"],
         "day": row["local_date"], "time": None if row["time_quality"] == "day" else local.strftime("%H:%M"),
         "title": row["title"], "sender": payload.get("sender") if row["kind"] == "whatsapp" else None,
         "source": payload.get("source_file") or row["raw_path"],
         "reference": payload.get("brain_ref"),
     }
+    if row["kind"] == "email":
+        item.update({name: payload.get(name) for name in ("account", "from", "to")})
+        item["sender"] = payload.get("to" if payload.get("direction") == "out" else "from")
+    if row["kind"] == "keep_note":
+        item.update({key: payload.get(key) for key in ("pinned", "archived", "imported_day", "has_edit_date")})
+    return item
 
 
 def find(conn: sqlite3.Connection, query: str, source: str, start: str, end: str, page: int) -> dict:
-    terms = search_terms(query)
     kinds = KINDS if source == "all" else SOURCES[source]
     for day in (start, end):
         if day and dt.date.fromisoformat(day).isoformat() != day:
             raise ValueError("date")
-    if page < 0 or page > 100000 or (start and end and start > end):
+    if start and end and start > end:
         raise ValueError("search filters")
-    if not terms:
+    return _find(conn, query, kinds, page, start=start, end=end)
+
+
+def find_notes(conn: sqlite3.Connection, query: str, source: str, view: str, page: int) -> dict:
+    if view not in ("active", "archive", "log"):
+        raise ValueError("note view")
+    return _find(conn, query, NOTE_SOURCES[source], page, note_view=view)
+
+
+def _find(conn, query, kinds, page, *, start="", end="", note_view=None):
+    if page < 0 or page > 100000:
+        raise ValueError("page")
+    terms = search_terms(query)
+    if not terms and (query.strip() or note_view is None):
         return {"results": [], "next": None}
 
-    where = ["event_fts MATCH ?", f"e.kind IN ({','.join('?' for _ in kinds)})"]
-    args = [fts_query(" ".join(terms)), *kinds]
+    where = [f"e.kind IN ({','.join('?' for _ in kinds)})"]
+    args = list(kinds)
+    join = ""
+    if terms:
+        join = " JOIN event_fts ON event_fts.rowid=e.id"
+        where.append("event_fts MATCH ?")
+        args.append(fts_query(" ".join(terms)))
+    is_log = "COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'log/%'"
+    is_archived = "COALESCE(json_extract(e.payload, '$.archived'), 0) = 1"
+    sort = "e.local_date DESC, e.start_utc DESC, e.id DESC"
+    if note_view == "active":
+        where.extend([f"NOT ({is_log})", f"NOT ({is_archived})"])
+        sort = "COALESCE(json_extract(e.payload, '$.pinned'), 0) DESC, " + sort
+    elif note_view == "archive":
+        where.extend(["e.kind='keep_note'", is_archived])
+    elif note_view == "log":
+        where.extend(["e.kind='brain_note'", is_log])
     for day, operator in ((start, ">="), (end, "<=")):
         if day:
             where.append(f"e.local_date {operator} ?")
             args.append(day)
     rows = conn.execute(
-        SELECT + " JOIN event_fts ON event_fts.rowid=e.id WHERE " + " AND ".join(where)
-        + " ORDER BY e.local_date DESC, e.start_utc DESC, e.id DESC LIMIT ? OFFSET ?",
+        SELECT + join + " WHERE " + " AND ".join(where) + " ORDER BY " + sort + " LIMIT ? OFFSET ?",
         (*args, PAGE_SIZE + 1, page * PAGE_SIZE),
     ).fetchall()
     results = []
     for row in rows[:PAGE_SIZE]:
+        item = summary(row)
         text = row["body"] or ""
+        if row["kind"] == "email":
+            text = email_text(text)
+        elif row["kind"] in NOTE_SOURCES["brain"]:
+            text = re.sub(r"^#+\s+|^[-*] ", "", text, flags=re.M).replace("**", "")
         hit = match_span(text, terms)
-        if hit is None and (title_hit := match_span(row["title"] or "", terms)):
-            parts = excerpt(row["title"], title_hit)
-        else:
-            parts = excerpt(text, hit)
-        results.append({**summary(row), "preview": parts})
+        if hit is None:
+            for field in ("title", "from", "to"):
+                value = item.get(field) or ""
+                if (field_hit := match_span(value, terms)) is not None:
+                    text, hit = value, field_hit
+                    break
+        results.append({**item, "preview": excerpt(text, hit)})
     return {"results": results, "next": page + 1 if len(rows) > PAGE_SIZE else None}
 
 
@@ -132,7 +186,7 @@ def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: 
     row = conn.execute(SELECT + " WHERE e.id=?", (event_id,)).fetchone()
     if row is None or row["kind"] not in KINDS or source_key(row) != key:
         return None
-    body = row["body"] or ""
+    body = email_text(row["body"]) if row["kind"] == "email" else row["body"] or ""
     hit = match_span(body, terms)
     if offset is None:
         offset = max(0, (hit[0] if hit else 0) - 400)
@@ -148,8 +202,23 @@ def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: 
         parts = body[offset:a], body[a:min(b, end)], body[min(b, end):end]
     else:
         parts = body[offset:end], "", ""
-    return {
+    item = {
         **summary(row), "body": parts, "offset": offset, "end": end, "total": len(body),
         "prev": max(0, offset - READ_SIZE) if offset else None,
         "next": end if end < len(body) else None,
     }
+    if row["kind"] in NOTE_SOURCES["brain"]:
+        content = body[offset:end]
+        heading, _, rest = content.partition("\n")
+        if offset == 0 and heading.startswith("# ") and heading[2:].strip() == row["title"]:
+            content = rest
+        item["html"] = NOTE_MARKDOWN.render(content)
+    elif row["kind"] == "keep_note":
+        payload = json.loads(row["payload"] or "{}")
+        item["labels"] = payload.get("labels", [])
+        item["items"] = payload.get("items", [])
+        original = payload.get("original") or ""
+        parsed = urlsplit(original)
+        if parsed.scheme == "https" and parsed.netloc == "keep.google.com" and parsed.fragment.startswith("NOTE/"):
+            item["original"] = original
+    return item

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS brain_change (
     change TEXT NOT NULL CHECK (change IN ('initial', 'added', 'changed', 'removed')), changed_utc TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS brain_change_time ON brain_change (changed_utc, ref);
 """
-HIDDEN_KINDS = ("dream", "whatsapp", "email", "commit")  # personal life data (defter.life) never shows in delta
+HIDDEN_KINDS = ("dream", "whatsapp", "email", "commit", "keep_note")  # personal sources stay out of delta
 
 
 class DeltaResult(TypedDict):
