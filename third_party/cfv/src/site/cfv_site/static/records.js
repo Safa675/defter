@@ -24,7 +24,16 @@ function setupRecordView(tab, prefix) {
     keep_note: ['Google Keep', 'keep'],
     email: ['E-posta', 'email'],
   };
+  const NOTE_LABELS = {
+    origin: { distilled: 'Damıtılan', agent: 'Ajan', manual: 'Elle' },
+    kind: { decision: 'Karar', fact: 'Bilgi', preference: 'Tercih', event: 'Olay', lesson: 'Ders', todo: 'Yapılacak' },
+  };
+  const LOG_FILTERS = ['origin', 'kind', 'topic', 'conversation'];
+  const logFilters = browsingNotes ? $('.notes-log-filters', form) : null;
+  const conversationChip = browsingNotes ? $('.notes-conversation-filter', form) : null;
+  const count = n => Number(n).toLocaleString('tr-TR');
   let searchParams;
+  let total = null;
   let nextPage;
   let searchRequest;
   let detailRequest;
@@ -45,9 +54,78 @@ function setupRecordView(tab, prefix) {
     return [fmtD(record.day), record.time].filter(Boolean).join(' · ');
   }
 
+  function noteTags(record, { origin = true } = {}) {
+    if (record.kind !== 'brain_note') return '';
+    const tag = (text, extra = '') => `<span class="note-tag${extra}">${esc(text)}</span>`;
+    return [
+      record.topic && tag(record.topic, ' note-topic'),
+      record.note_kind && tag(NOTE_LABELS.kind[record.note_kind] || record.note_kind),
+      origin && record.note_origin && tag(NOTE_LABELS.origin[record.note_origin] || record.note_origin,
+        ` note-origin-${esc(record.note_origin)}`),
+    ].filter(Boolean).join('');
+  }
+
   function recordMeta(record) {
     return `<span class="record-meta">${label(record)}<time datetime="${esc(record.day)}">${esc(dateLabel(record))}</time>
-      ${record.pinned ? '<span>Sabit</span>' : ''}${record.archived ? '<span>Arşiv</span>' : ''}</span>`;
+      ${record.pinned ? '<span>Sabit</span>' : ''}${record.archived ? '<span>Arşiv</span>' : ''}${noteTags(record)}</span>`;
+  }
+
+  // A distilled note links to the conversation it came from; a conversation lists the notes distilled from it.
+  function sourceConversation(item) {
+    const source = item.source_conversation;
+    if (!source) return '';
+    if (!source.record) {
+      return `<p class="record-linked-source record-byline">Kaynak sohbet dizinde yok: <code>${esc(source.path)}</code></p>`;
+    }
+    const { id, key, title } = source.record;
+    return `<p class="record-linked-source"><a href="#records/${esc(id)}/${esc(key)}">Kaynak sohbete git</a>
+      <span>${esc(title || 'Başlıksız sohbet')}</span></p>`;
+  }
+
+  function distilledNotes(item) {
+    const linked = item.distilled_notes;
+    if (!linked?.total) return '';
+    return `<section class="record-linked" aria-label="Bu sohbetten çıkarılan notlar">
+      <h3>Bu sohbetten çıkarılan notlar (${count(linked.total)})</h3>
+      <ul>${linked.items.map(note => `<li><a href="#notes/${esc(note.id)}/${esc(note.key)}">${esc(note.title || 'Başlıksız not')}</a>
+        <span class="record-meta"><time datetime="${esc(note.day)}">${esc(fmtD(note.day))}</time>${noteTags(note, { origin: false })}</span></li>`).join('')}</ul>
+      ${linked.total > linked.items.length ? `<button type="button" data-linked-all>Tümünü gör (${count(linked.total)})</button>` : ''}
+    </section>`;
+  }
+
+  function setConversation(path, title = '') {
+    if (!conversationChip) return;
+    form.elements.conversation.value = path;
+    conversationChip.hidden = !path;
+    conversationChip.setAttribute('aria-label', `Sohbet filtresini kaldır: ${title || path}`);
+    conversationChip.innerHTML = path ? `<span>Sohbet: ${esc(title || path)}</span><span aria-hidden="true">×</span>` : '';
+  }
+
+  // The origin, kind, topic and conversation filters belong to the log view only; disabled fields stay out of the query.
+  function syncLogFilters() {
+    if (!logFilters) return;
+    const log = form.elements.view.value === 'log';
+    logFilters.hidden = !log;
+    for (const name of LOG_FILTERS) form.elements[name].disabled = !log;
+    for (const name of ['origin', 'kind', 'topic']) form.elements[name].classList.toggle('on', form.elements[name].value !== 'all');
+    if (!log) setConversation('');
+  }
+
+  function showFacets(facets) {
+    const counts = name => new Map((facets[name] || []).map(facet => [facet.value, facet.count]));
+    for (const name of ['origin', 'kind']) {
+      const found = counts(name);
+      for (const option of form.elements[name].options) {
+        if (option.value !== 'all') option.textContent = `${NOTE_LABELS[name][option.value]} (${count(found.get(option.value) || 0)})`;
+      }
+    }
+    const topic = form.elements.topic;
+    const current = topic.value;
+    const topics = counts('topic');
+    if (current !== 'all' && !topics.has(current)) topics.set(current, 0);
+    topic.replaceChildren(new Option('Tüm konular', 'all'),
+      ...[...topics].map(([value, n]) => new Option(`${value} (${count(n)})`, value)));
+    topic.value = current;
   }
 
   function hideDetail(restoreFocus = false) {
@@ -93,9 +171,15 @@ function setupRecordView(tab, prefix) {
       const response = await api(`/api/${tab}?` + params, { signal: request.signal });
       if (request.signal.aborted) return;
       response.results.forEach(addResult);
+      if (page === 0 && response.facets) showFacets(response.facets);
+      if (page === 0 && 'conversation' in response) {
+        setConversation(params.get('conversation') || '', response.conversation?.title);
+      }
+      if (page === 0) total = response.total ?? null;
       nextPage = response.next;
-      const count = results.childElementCount;
-      status.textContent = count ? browsingNotes ? `${count} not gösteriliyor` : `${count} sonuç · En yeni önce`
+      const shown = results.childElementCount;
+      status.textContent = shown ? browsingNotes ? `${total === null ? '' : `${count(shown)} / `}${count(total ?? shown)} not gösteriliyor`
+        : `${shown} sonuç · En yeni önce`
         : browsingNotes ? 'Bu görünümde not bulunamadı.' : 'Eşleşen kayıt bulunamadı.';
       more.hidden = nextPage === null;
     } catch (error) {
@@ -151,6 +235,7 @@ function setupRecordView(tab, prefix) {
       const checklist = item.items?.length && item.offset === 0 && item.next === null ? keepChecklist(item.items) : '';
       body.innerHTML = `${recordMeta(item)}
         <h2>${esc(item.title || 'Başlıksız kayıt')}</h2>
+        ${sourceConversation(item)}${distilledNotes(item)}
         ${isMail ? mailHeaders(item) : item.sender ? `<p class="record-byline">${esc(item.sender)}</p>` : ''}
         ${item.labels?.length ? `<p class="record-byline">${esc(item.labels.join(' · '))}</p>` : ''}
         ${isMail ? '<p class="record-extract-label">E-posta alıntısı</p>' : ''}
@@ -170,6 +255,8 @@ function setupRecordView(tab, prefix) {
         </details>` : ''}`;
       $('[data-record-prev]', body)?.addEventListener('click', () => openRecord(record, query, item.prev));
       $('[data-record-next]', body)?.addEventListener('click', () => openRecord(record, query, item.next));
+      $('[data-linked-all]', body)?.addEventListener('click', () => document.dispatchEvent(new CustomEvent(
+        'defter:notes-conversation', { detail: { path: item.distilled_notes.path, title: item.title } })));
       if (checklist) highlightNote($('.keep-checklist', body), item.body[1]);
       if (isNote) {
         const text = $('.record-markdown', body);
@@ -199,6 +286,7 @@ function setupRecordView(tab, prefix) {
   function startSearch({ preserveDetail = false } = {}) {
     searchRequest?.abort();
     if (!preserveDetail) hideDetail();
+    syncLogFilters();
     searchParams = new URLSearchParams(new FormData(form));
     results.replaceChildren();
     list.scrollTop = 0;
@@ -225,6 +313,8 @@ function setupRecordView(tab, prefix) {
     } else if (event.target.name === 'source' && (browsingNotes || form.elements.q.value.trim())) {
       if (browsingNotes) form.elements.view.value = 'active';
       form.requestSubmit();
+    } else if (browsingNotes && LOG_FILTERS.includes(event.target.name)) {
+      form.requestSubmit();
     }
     if (dateCount && event.target.type === 'date') {
       const count = [form.elements.from.value, form.elements.to.value].filter(Boolean).length;
@@ -250,6 +340,23 @@ function setupRecordView(tab, prefix) {
   });
   document.addEventListener('DOMContentLoaded', openLinkedRecord);
   window.addEventListener('hashchange', openLinkedRecord);
+  if (browsingNotes) {
+    conversationChip.addEventListener('click', () => {
+      setConversation('');
+      form.requestSubmit();
+    });
+    // "Tümünü gör" in a conversation: the log, narrowed to the notes distilled from that conversation.
+    document.addEventListener('defter:notes-conversation', event => {
+      form.elements.q.value = '';
+      form.elements.view.value = 'log';
+      form.elements.source.value = 'brain';
+      for (const name of ['origin', 'kind', 'topic']) form.elements[name].value = 'all';
+      syncLogFilters();
+      setConversation(event.detail.path, event.detail.title);
+      setTab(tab);
+      startSearch();
+    });
+  }
   more.addEventListener('click', () => { if (nextPage !== null) loadResults(nextPage); });
   close.addEventListener('click', () => hideDetail(true));
   detail.addEventListener('keydown', event => {

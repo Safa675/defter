@@ -171,6 +171,28 @@
             <option value="log">İşlem günlüğü</option>
           </select>
         </div>
+        <div class="notes-log-filters" hidden>
+          <select name="origin" class="notes-view-filter" aria-label="Yazan" disabled>
+            <option value="all">Tüm yazanlar</option>
+            <option value="distilled">Damıtılan</option>
+            <option value="agent">Ajan</option>
+            <option value="manual">Elle</option>
+          </select>
+          <select name="kind" class="notes-view-filter" aria-label="Tür" disabled>
+            <option value="all">Tüm türler</option>
+            <option value="decision">Karar</option>
+            <option value="fact">Bilgi</option>
+            <option value="preference">Tercih</option>
+            <option value="event">Olay</option>
+            <option value="lesson">Ders</option>
+            <option value="todo">Yapılacak</option>
+          </select>
+          <select name="topic" class="notes-view-filter" aria-label="Konu" disabled>
+            <option value="all">Tüm konular</option>
+          </select>
+          <input type="hidden" name="conversation" value="" disabled>
+          <button type="button" class="notes-conversation-filter" hidden aria-label="Sohbet filtresini kaldır"></button>
+        </div>
       </form>
     </header>
     <div class="record-columns">

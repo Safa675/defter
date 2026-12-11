@@ -94,8 +94,18 @@ def ingest_archive(conn, folder: Path, source_name: str):
             identity, "brain_conversation", when,
             title=redact(meta["title"])[0], body=redact(body)[0],
             tz_offset_min=int(when.utcoffset().total_seconds() / 60),
-            payload={"brain_ref": f"session:{source_name}:{identity}", "source_file": str(path.resolve())},
+            payload={"brain_ref": f"session:{source_name}:{identity}", "source_file": str(path.resolve()),
+                     "archive_path": archive_path(folder, path)},
         )
+
+
+def archive_path(folder: Path, path: Path) -> str:
+    """A conversation's path as distilled notes cite it: relative to the archive root, the folder's parent.
+
+    brain-distill writes `auto-distill (conversations/…)` relative to that root, so current conversations read
+    `conversations/…` and older exports `legacy/…`: the two never collide.
+    """
+    return (Path(folder.name) / path.relative_to(folder)).as_posix()
 
 
 def yaml_scalar(value: str) -> str:
@@ -156,7 +166,7 @@ def ingest_legacy(conn, folder: Path, source_name: str = "legacy"):
             body=redact(body)[0], time_quality=quality, day=day,
             payload={"brain_ref": f"session:{source_name}:{quote(rel, safe='/')}", "date_basis": basis,
                      "harness": meta.get("transcript_import.harness") or meta.get("source_tool") or "unknown",
-                     "source_file": str(path.resolve())},
+                     "source_file": str(path.resolve()), "archive_path": archive_path(folder, path)},
         )
 
 
@@ -213,6 +223,20 @@ def note_title(meta: dict, body: str, path: Path) -> str:
     return heading or path.stem
 
 
+DISTILLED_SOURCES = {"brain-distill", "distill"}
+# brain-distill cites the conversation it read, relative to the archive root (see archive_path).
+DISTILL_CITATION = re.compile(r"\bauto-distill(?:-history)? \((conversations/[^()\n]+?\.md)\)")
+
+
+def note_origin(note_source: str | None) -> str | None:
+    """Who wrote a log entry: brain-distill, a person by hand, or an agent during a session (any other source)."""
+    if not note_source:
+        return None
+    if note_source in DISTILLED_SOURCES:
+        return "distilled"
+    return "manual" if note_source == "manual" else "agent"
+
+
 def ingest_notes(conn, vault: Path):
     """Index every Markdown note: dated log entries by their id, curated pages by their path."""
     batch = source(conn, "brain-notes", vault, "brain-notes@1")
@@ -238,12 +262,15 @@ def ingest_notes(conn, vault: Path):
         topic = yaml_scalar(meta["topic"]).strip().lower() if meta.get("topic") else None
         note_source = yaml_scalar(meta["source"]).strip().lower() if meta.get("source") else None
         is_milestone = yaml_scalar(meta.get("milestone", "")).strip().lower() in ("true", "1", "yes")
+        origin = note_origin(note_source)
+        cited = DISTILL_CITATION.search(body) if origin == "distilled" else None
         payload = {
             "brain_ref": ref, "evidence_refs": refs, "date_basis": basis, "note_path": rel,
             "source_file": str(path.resolve()),
             **({"note_kind": note_kind} if note_kind else {}),
             **({"topic": topic} if topic else {}),
-            **({"note_source": note_source} if note_source else {}),
+            **({"note_source": note_source, "note_origin": origin} if note_source else {}),
+            **({"source_conversation": cited[1]} if cited else {}),
             **({"milestone": True} if is_milestone else {}),
             **({"committed_utc": changes.utc(committed)} if committed else {}),
         }

@@ -447,8 +447,10 @@ def make_handler(app: App):
                 return self.json(result)
             if path == "/api/notes":
                 with closing(s.checked_conn()) as conn:
-                    result = record_search.find_notes(conn, q.get("q", ""), q.get("source", "all"),
-                                                      q.get("view", "active"), int(q.get("page", 0)))
+                    result = record_search.find_notes(
+                        conn, q.get("q", ""), q.get("source", "all"), q.get("view", "active"), int(q.get("page", 0)),
+                        {name: q.get(name, "") for name in record_search.NOTE_FILTERS},
+                    )
                 return self.json(result)
             m = re.fullmatch(r"/api/records/(\d+)", path)
             if m:
