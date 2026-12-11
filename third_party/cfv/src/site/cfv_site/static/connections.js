@@ -26,7 +26,7 @@ const loadConnections = (() => {
     mail: 'E-postayı aç',
     records: 'Kayıtlarda ara',
     notes: 'Notları aç',
-    macros: 'Makroları aç',
+    fitness: 'Fitness’ı aç',
     tl: 'Zaman çizgisi',
     mx: 'Eşleşmeler',
   };

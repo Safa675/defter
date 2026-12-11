@@ -76,3 +76,18 @@ def test_body_measurements_sparse_targets_and_validation(tmp_path):
         f.write("2026-11-07,95,,,dup,duplicate\n")
     with pytest.raises(ValueError, match="duplicate"):
         macros.read(tmp_path)
+
+
+def test_fitness_has_local_today_and_targets_before_first_meal(tmp_path):
+    root = tmp_path / "notes/personal/fitness"
+    root.mkdir(parents=True)
+    targets = dict(kcal_min=1900, kcal_max=2100, maintenance_kcal=2700,
+                   protein_min_g=155, protein_max_g=180)
+    (root / "macros-targets.json").write_text(json.dumps({**targets, "phase": "  Örnek dönem  "}))
+    (root / "body.csv").write_text(
+        "date,weight_kg,waist_navel_cm,waist_natural_cm,source,note\n2026-12-10,89,,,,\n"
+    )
+    result = macros.read(tmp_path, now=datetime(2026, 12, 10, 21, 0, tzinfo=timezone.utc))
+    assert result["today"] == "2026-12-11" and result["phase"] == "Örnek dönem"
+    assert result["days"] == [] and result["targets"] == targets
+    assert result["body"][0]["weight_kg"] == 89

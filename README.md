@@ -25,14 +25,15 @@ Google Keep notes. To refresh Keep from a Takeout export, run
 `defter refresh --life` command with the same life folder and database. The
 import keeps text, checklists, labels, and pinned or archived status.
 
-Open **Makrolar** at `http://localhost:3050/#macros` for daily totals, meal
-details, and body measurements. It reads `notes/personal/fitness/macros.csv`,
+Open **Fitness** at `http://localhost:3050/#fitness` to compare today’s intake with
+your targets. Select a date in the month calendar for meal details, and scroll
+down for body measurements and blood pressure. It reads `notes/personal/fitness/macros.csv`,
 optional `body.csv` (weight and waist), and `macros-targets.json` from the vault
 selected by `BRAIN_REPO` (default `~/brain/repo`) whenever the tab opens. Dated totals from earlier journals use the meal breakdown in the adjacent
 `macros-history-meals.csv`. A tracked day closes at midnight in Europe/Istanbul or
 when its last meal is explicitly marked closed. The synthetic demo serves an empty ledger.
 
-Open **Tansiyon** at `http://localhost:3050/#bp` for home blood pressure and pulse.
+Open **Tansiyon ve nabız** within Fitness for home blood pressure and pulse.
 Add `notes/personal/fitness/blood-pressure.csv` within the private vault selected by `BRAIN_REPO`:
 
 ```csv

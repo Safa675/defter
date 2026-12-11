@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 Key = tuple[str, str]
 
 AUTO_MIN = 0.9  # bu güven ve üstü: onaysız birleşir (Tuna reddedebilir)
+NAME_EXACT_UNIQUE = 0.92  # aynı tam ad (en az iki kelime), her iki kaynakta tek kişi: otomatik
 
 # Grup adı seçilirken hangi kaynağın adı önce gelir
 NAME_RANK = {"contacts": 0, "iphone-photos": 1, "email": 2, "whatsapp": 3}
@@ -119,14 +120,20 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
             for b in keys[i + 1:]:
                 put(a, b, "contacts_phone", 0.97)
 
-    # 2) isimler: ilk kelimeye göre kovala, kova içinde karşılaştır
-    buckets: dict[str, list[Alias]] = defaultdict(list)
+    # 2) isimler: ilk kelimeye göre kovala, kova içinde karşılaştır.
+    # Aynı tam ad (en az iki kelime), iki kaynağın her birinde yalnız bir kişide geçiyorsa otomatik birleşir
+    # (NAME_EXACT_UNIQUE); bir kaynakta aynı adla iki kişi varsa hangisi olduğu belirsizdir, öneri onay bekler.
+    # Bir e-posta takma adının adresinden çıkan ad da ("dilara.ucar@…" → "dilara ucar") o kaynakta sayılır.
+    full_names: dict[tuple[str, str], set[int]] = defaultdict(set)
+    buckets: dict[str, list[tuple[Alias, str]]] = defaultdict(list)
     for al in aliases.values():
         names = [al.norm]
         if al.key[0] == "email":
             names.append(email_local_name(al.key[1]))
         for n in set(filter(None, names)):
             buckets[n.split()[0]].append((al, n))
+        for n in {n.replace(".", "") for n in names if n}:
+            full_names[(al.key[0], n)].add(al.person_id)
     for first, items in buckets.items():
         if len(items) > 60:  # "ahmet" gibi çok yaygın tek isimde patlamasın
             items = [it for it in items if len(it[1].split()) > 1]
@@ -140,8 +147,13 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
                 ta, tb = na.replace(".", "").split(), nb.replace(".", "").split()
                 via_email = na != a.norm or nb != b.norm  # e-posta adresinden çıkarılan ad
                 if na.replace(".", "") == nb.replace(".", "") and len(ta) > 1:
+                    name = na.replace(".", "")
+                    unique = len(full_names[(a.key[0], name)]) == len(full_names[(b.key[0], name)]) == 1
+                    automatic = unique and all(len(part) > 1 for part in ta)
+                    confidence = NAME_EXACT_UNIQUE if automatic else (0.7 if via_email else 0.8)
                     put(a.key, b.key, "email_name" if via_email else "name_exact",
-                        0.7 if via_email else 0.8, names=[a.name, b.name])
+                        confidence,
+                        names=[a.name, b.name], unique=unique)
                 elif len(ta) > 1 and len(tb) > 1 and ta[0] == tb[0] and (
                         ta[1].startswith(tb[1]) or tb[1].startswith(ta[1])):
                     put(a.key, b.key, "name_prefix", 0.6, names=[a.name, b.name])

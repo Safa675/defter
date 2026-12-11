@@ -50,16 +50,10 @@
         E-posta
       </span>
     </button>
-    <button data-tab="macros">
-      <span class="tab-label">
-        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15l4-5 3.5 3L16 5"/><path d="M3 17h14"/></svg>
-        Makrolar
-      </span>
-    </button>
-    <button data-tab="bp">
+    <button data-tab="fitness">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h4l2.5-5 3 10 2.5-5H18"/></svg>
-        Tansiyon
+        Fitness
       </span>
     </button>
     <button data-tab="connections">
@@ -261,25 +255,58 @@
     </div>
   </section>
 
-  <section id="macros" class="view" hidden aria-labelledby="macro-title">
-    <div class="macro-wrap">
-      <header class="macro-heading">
-        <div><h1 id="macro-title" class="page-title">Makrolar</h1><p id="macro-coverage" class="muted"></p></div>
-        <div id="macro-range" class="macro-range" role="group" aria-label="Gösterilen dönem" hidden>
-          <button type="button" data-days="7" aria-pressed="false">7 gün</button>
-          <button type="button" data-days="30" aria-pressed="false">30 gün</button>
-          <button type="button" data-days="0" aria-pressed="true">Tümü</button>
+  <section id="fitness" class="view" hidden aria-labelledby="fitness-title">
+    <div class="fitness-wrap">
+      <header class="fitness-heading">
+        <div>
+          <h1 id="fitness-title" class="page-title">Fitness</h1>
+          <p id="fitness-phase" class="muted" hidden></p>
+        </div>
+        <div class="fitness-jumps" aria-label="Fitness bölümleri">
+          <button type="button" data-fitness-jump="fitness-body">Vücut ölçümleri</button>
+          <button type="button" data-fitness-jump="bp">Tansiyon</button>
         </div>
       </header>
       <p id="macro-status" role="status"></p>
       <button id="macro-retry" type="button" hidden>Tekrar dene</button>
       <div id="macro-content" hidden>
-        <div id="macro-charts" class="macro-charts"></div>
+        <div class="fitness-overview">
+          <section class="fitness-card fitness-day" aria-labelledby="fitness-day-title">
+            <div class="fitness-panel-head">
+              <h2 id="fitness-day-title"></h2>
+              <button type="button" id="fitness-today" hidden>Bugüne dön</button>
+            </div>
+            <div id="fitness-day-detail" aria-live="polite"></div>
+          </section>
+          <section class="fitness-card fitness-month" aria-labelledby="fitness-month-title">
+            <div class="fitness-panel-head">
+              <h2 id="fitness-month-title" aria-live="polite"></h2>
+              <div class="fitness-month-controls">
+                <button type="button" data-month-step="-1" aria-label="Önceki ay">‹</button>
+                <button type="button" data-month-step="1" aria-label="Sonraki ay">›</button>
+              </div>
+            </div>
+            <div class="fitness-weekdays" aria-hidden="true"><span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span>Cmt</span><span>Paz</span></div>
+            <div id="fitness-calendar" class="fitness-calendar" role="group" aria-labelledby="fitness-month-title"></div>
+            <div class="fitness-legend">
+              <span class="fitness-under">Hedef altı</span><span class="fitness-in">Hedefte</span>
+              <span class="fitness-over">Hedef üstü</span><span class="fitness-high">Koruma üstü</span>
+              <span class="fitness-protein-key">Protein hedefi</span>
+            </div>
+          </section>
+        </div>
+        <details class="fitness-trends" id="fitness-trends" hidden>
+          <summary>Ayın beslenme grafikleri</summary>
+          <div id="macro-charts" class="macro-charts"></div>
+        </details>
+      </div>
+      <section id="fitness-body" class="fitness-section" tabindex="-1" aria-labelledby="fitness-body-title">
+        <div class="macro-section-head">
+          <h2 class="macro-days-title" id="fitness-body-title">Vücut ölçümleri</h2>
+          <span id="macro-body-meta" class="muted"></span>
+        </div>
+        <p id="fitness-body-empty" class="muted">Henüz vücut ölçümü kaydedilmemiş.</p>
         <div id="macro-body-section" class="macro-body-section" hidden>
-          <div class="macro-section-head">
-            <h2 class="macro-days-title">Vücut ölçümleri</h2>
-            <span id="macro-body-meta" class="muted"></span>
-          </div>
           <div id="macro-body-charts" class="macro-charts"></div>
           <details id="macro-body-history" class="macro-body-history">
             <summary id="macro-body-summary"></summary>
@@ -291,43 +318,33 @@
             </div>
           </details>
         </div>
-        <h2 class="macro-days-title">Günlük kayıtlar</h2>
-        <div class="macro-table-wrap">
-          <table class="macro-table">
-            <thead><tr><th scope="col">Gün</th><th scope="col">Enerji</th><th scope="col">Protein</th><th scope="col">Karb.</th><th scope="col">Yağ</th></tr></thead>
-            <tbody id="macro-rows"></tbody>
-          </table>
+      </section>
+      <section id="bp" class="fitness-section" tabindex="-1" aria-labelledby="bp-title">
+        <div class="macro-section-head">
+          <h2 id="bp-title" class="macro-days-title">Tansiyon ve nabız</h2>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <section id="bp" class="view" hidden aria-labelledby="bp-title">
-    <div class="macro-wrap">
-      <header class="macro-heading">
-        <h1 id="bp-title" class="page-title">Tansiyon</h1>
-      </header>
-      <p id="bp-status" role="status"></p>
-      <button id="bp-retry" type="button" hidden>Tekrar dene</button>
-      <div id="bp-content" hidden>
-        <div id="bp-cards" class="bp-cards"></div>
-        <section class="macro-chart bp-chart" aria-labelledby="bp-chart-title">
-          <div class="macro-chart-head">
-            <h2 id="bp-chart-title">Günlük ortalamalar</h2>
-            <span>mmHg</span>
-          </div>
-          <div id="bp-plot"></div>
-          <div class="macro-legend">
-            <span class="bp-systolic"><i class="dot-key"></i>Sistolik (SYS)</span>
-            <span class="bp-diastolic"><i class="dot-key"></i>Diyastolik (DIA)</span>
-            <span><i class="line-key"></i>Referans</span>
-          </div>
-        </section>
-        <section aria-labelledby="bp-history-title">
-          <h2 id="bp-history-title" class="macro-days-title">Ölçüm geçmişi</h2>
-          <div id="bp-history"></div>
-        </section>
-      </div>
+        <p id="bp-status" role="status"></p>
+        <button id="bp-retry" type="button" hidden>Tekrar dene</button>
+        <div id="bp-content" hidden>
+          <div id="bp-cards" class="bp-cards"></div>
+          <section class="macro-chart bp-chart" aria-labelledby="bp-chart-title">
+            <div class="macro-chart-head">
+              <h2 id="bp-chart-title">Günlük ortalamalar</h2>
+              <span>mmHg</span>
+            </div>
+            <div id="bp-plot"></div>
+            <div class="macro-legend">
+              <span class="bp-systolic"><i class="dot-key"></i>Sistolik (SYS)</span>
+              <span class="bp-diastolic"><i class="dot-key"></i>Diyastolik (DIA)</span>
+              <span><i class="line-key"></i>Referans</span>
+            </div>
+          </section>
+          <section aria-labelledby="bp-history-title">
+            <h2 id="bp-history-title" class="macro-days-title">Ölçüm geçmişi</h2>
+            <div id="bp-history"></div>
+          </section>
+        </div>
+      </section>
     </div>
   </section>
 

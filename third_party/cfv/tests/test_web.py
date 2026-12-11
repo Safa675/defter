@@ -69,6 +69,50 @@ def test_different_blocks_transitive_merge():
     assert r["status"][match._pair(b.key, c.key)] in ("pending", "blocked")
 
 
+def test_same_full_name_merges_only_when_it_names_one_person_per_source():
+    mail = _al("email", "irem.yilmaz@example.invalid", "İrem Yılmaz", 1)
+    chat = _al("whatsapp", "900001110001@s.whatsapp.net", "irem yilmaz", 2)
+    mail_alias = _al("email", "another@example.invalid", "İrem Yılmaz", 1)
+    # Two WhatsApp contacts share "Can Demir": which one the e-mail sender is stays a question.
+    can_mail = _al("email", "can@example.invalid", "Can Demir", 3)
+    can_1 = _al("whatsapp", "900001110002@s.whatsapp.net", "Can Demir", 4)
+    can_2 = _al("whatsapp", "900001110003@s.whatsapp.net", "Can Demir", 5)
+    # A first name alone is never the same name.
+    deniz_mail = _al("email", "deniz.kaya@example.invalid", "Deniz Kaya", 6)
+    deniz_chat = _al("whatsapp", "900001110004@s.whatsapp.net", "Deniz", 7)
+    # The owner already said these two are different people.
+    ali_mail = _al("email", "ali@example.invalid", "Ali Vural", 8)
+    ali_chat = _al("whatsapp", "900001110005@s.whatsapp.net", "Ali Vural", 9)
+    # A sender known only by address: the name in the address counts as that person's name.
+    dilara_mail = _al("email", "dilara.ucar@example.invalid", "dilara.ucar@example.invalid", 10)
+    dilara_chat = _al("whatsapp", "900001110006@s.whatsapp.net", "Dilara UÇAR", 11)
+    aliases = {x.key: x for x in (mail, mail_alias, chat, can_mail, can_1, can_2, deniz_mail, deniz_chat, ali_mail, ali_chat,
+                                  dilara_mail, dilara_chat)}
+    cands = {(c.a, c.b): c for c in match.compute_candidates(aliases)}
+    pair = lambda x, y: match._pair(x.key, y.key)  # noqa: E731
+    assert cands[pair(mail, chat)].method == "name_exact" and cands[pair(mail, chat)].evidence["unique"] is True
+    assert cands[pair(mail_alias, chat)].confidence >= match.AUTO_MIN
+    assert cands[pair(dilara_mail, dilara_chat)].method == "email_name"
+    assert cands[pair(can_mail, can_1)].confidence < match.AUTO_MIN
+
+    r = match.build(aliases, list(cands.values()), {pair(ali_mail, ali_chat): {"id": 1, "verdict": "different"}})
+    assert r["status"][pair(mail, chat)] == "auto" and r["group_of"][mail.key] == r["group_of"][chat.key]
+    assert r["status"][pair(dilara_mail, dilara_chat)] == "auto"
+    assert r["status"][pair(can_mail, can_1)] == r["status"][pair(can_mail, can_2)] == "pending"
+    assert r["status"][pair(deniz_mail, deniz_chat)] == "pending"
+    assert r["status"][pair(ali_mail, ali_chat)] == "different"
+    assert r["group_of"][ali_mail.key] != r["group_of"][ali_chat.key]
+
+
+def test_same_initial_stays_pending():
+    mail = _al("email", "ada@example.invalid", "A. Yılmaz", 1)
+    chat = _al("whatsapp", "900001110001@s.whatsapp.net", "A. Yılmaz", 2)
+    aliases = {record.key: record for record in (mail, chat)}
+    candidates = match.compute_candidates(aliases)
+    result = match.build(aliases, candidates, {})
+    assert result["status"][match._pair(mail.key, chat.key)] == "pending"
+
+
 # ------------------------------------------------------------------ kararlar
 def test_decisions_never_delete(tmp_path):
     d = Decisions(tmp_path / "d.sqlite")
