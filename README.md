@@ -60,6 +60,37 @@ The returned records describe the original plan, the owner's reported rescheduli
 
 Any stdio MCP host can launch `uv run --locked --offline python -m defter serve` with this repo as its working directory. The available tools are `recall`, `read`, `delta`, `lookup`, `search`, `when`, `timeline`, `digest`, `people`, `photos` and `week_page`. All are read-only. Photo results and weekly pages require the corresponding CFV imports and generated views.
 
+### Live Google Photos for agents
+
+This optional connection requires Node.js 22+ and Chrome on the same computer as Defter.
+You can use your current signed-in Chrome session if remote debugging is enabled and Chrome writes
+`DevToolsActivePort` in its user-data directory. Use that directory as the value of `--google-photos-profile`.
+
+To use a dedicated profile, launch Chrome from the repo root on Linux and sign in to Google Photos once.
+
+```sh
+mkdir -p -m 700 data/private/chrome-photos
+google-chrome --user-data-dir="$PWD/data/private/chrome-photos" \
+  --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 https://photos.google.com/
+```
+
+Keep Chrome open. For the dedicated profile above, add
+`--google-photos-profile /absolute/path/to/data/private/chrome-photos` to your local Defter MCP server's `serve` arguments. A host with image support can try “Search my Google Photos for mountains
+and open one result.”
+
+- `search_google_photos` uses Google's desktop search and returns matching labels and private item links.
+- `open_google_photo` returns a viewable JPEG of one selected photo to the calling agent.
+
+Search and open share one Chrome connection for the lifetime of the MCP server. Each call opens a temporary
+foreground tab and closes it on completion. With Chrome’s built-in debugging approval, a new MCP server
+process can trigger a new Chrome prompt. Defter fetches items on demand.
+Use the flag only for MCP clients you authorize to receive the selected photos. If Google signs out, sign back in
+in that Chrome session.
+
+To run the browser regression test with a local Chrome or Chromium installation, use
+`uv run --with playwright --with pillow pytest tests/test_google_photos.py`. The test uses a temporary
+profile and synthetic search results.
+
 ## Use a private vault
 
 Choose separate paths for personal data. These commands assume an explicitly selected local calendar file and directory of redacted conversation Markdown produced by the imported extractor:

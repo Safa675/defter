@@ -67,7 +67,7 @@ def logged(tool: str, arguments: dict, call, db: Path | None = None):
                 pass  # a full disk or bad path must not break retrieval
 
 
-def serve(db: Path):
+def serve(db: Path, google_photos_profile: Path | None = None):
     os.environ["CFV_DB"] = str(db.absolute())  # not resolved: memory unlock swaps a symlink
     os.environ["CFV_DATA"] = str(db.resolve().parent.parent)
     from cfv import mcp_server as timeline_tools
@@ -79,6 +79,11 @@ def serve(db: Path):
     for tool in (timeline_tools.when, timeline_tools.search, timeline_tools.timeline, timeline_tools.digest,
                  timeline_tools.week_page, timeline_tools.people, timeline_tools.photos):
         server.tool(annotations=read_only)(tool)
+
+    if google_photos_profile is not None:
+        from .google_photos import register
+
+        register(server, google_photos_profile)
 
     @server.tool(name="recall", annotations=read_only)
     def recall_tool(query: str, start: str | None = None, end: str | None = None, limit: int = 8,
@@ -133,6 +138,9 @@ def main():
     for command in ("load", "serve", "refresh", "embed", "copy-vectors", "export-vectors", "export-box", "locked-stub", "life-unpack", "mail-sync", "github-sync", "recall", "read", "delta"):
         child = commands.add_parser(command)
         child.add_argument("--db", type=Path, default=DEFAULT_DB)
+        if command == "serve":
+            child.add_argument("--google-photos-profile", type=Path,
+                               help="Opt in to live Google Photos tools using this local Chrome user-data directory")
         if command == "export-vectors":
             child.add_argument("out", type=Path, help="New database file holding only the vectors")
         if command == "locked-stub":
@@ -235,7 +243,7 @@ def main():
             return
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
-    serve(args.db)
+    serve(args.db, args.google_photos_profile)
 
 
 if __name__ == "__main__":
