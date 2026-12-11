@@ -290,6 +290,43 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   .macro-chart { padding: 12px; }
 }
 
+/* Tansiyon sekmesi */
+#bp { overflow-y: auto; }
+.bp-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.bp-card { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); padding: 14px 16px; }
+.bp-card h2 { margin: 0 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.bp-card p { margin: 3px 0; font-size: 13px; }
+.bp-card .bp-value { font-size: clamp(19px, 3vw, 30px); font-weight: 650; font-variant-numeric: tabular-nums; }
+.bp-value span { font-size: 12px; font-weight: 500; color: var(--muted); }
+.bp-reference { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted);
+  margin-top: 6px; font-size: 12px; }
+.bp-band { border-radius: 99px; background: var(--bg3); padding: 2px 8px; color: var(--text); font-weight: 600; }
+.bp-band-normal { background: var(--selected); color: var(--ok); }
+.bp-band-elevated, .bp-band-stage_1 { color: var(--calendar); }
+.bp-band-stage_2 { color: var(--bad); }
+.bp-systolic { --series: var(--calendar); }
+.bp-diastolic { --series: var(--convo); }
+.bp-chart polyline { stroke: var(--series); fill: none; stroke-width: 2; stroke-linejoin: round; }
+.bp-guide { stroke: var(--line2); stroke-dasharray: 3 4; opacity: .75; }
+.bp-chart .line-key { border-color: var(--line2); }
+.bp-day { border: 1px solid var(--line); border-radius: 9px; background: var(--bg2); margin-bottom: 8px; }
+.bp-day summary { padding: 10px 13px; cursor: pointer; }
+.bp-day summary span { color: var(--muted); margin-left: 10px; font-size: 12px; }
+.bp-day .macro-table-wrap { border-width: 1px 0 0; border-radius: 0 0 9px 9px; }
+.bp-table td { border-top: 1px solid var(--line); }
+.bp-table td:first-child, .bp-table td:last-child, .bp-table th:last-child, .bp-table .bp-session th { text-align: left; }
+.bp-table td:last-child { width: 55%; overflow-wrap: anywhere; color: var(--muted); }
+.bp-table td:not(:last-child), .bp-table thead th { white-space: nowrap; }
+.bp-table .bp-session th { border-top: 1px solid var(--line); background: var(--hover); font-size: 12px; }
+
+@media (max-width: 640px) {
+  .bp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .bp-card:first-child { grid-column: 1 / -1; }
+  .bp-card { padding: 11px; }
+  .bp-day summary span { display: block; margin: 4px 0 0; }
+  .bp-table { font-size: 12px; }
+}
+
 /* E-posta sekmesi */
 #mail { display: flex; flex-direction: column; }
 .mail-toolbar { padding: var(--page-top) var(--gutter) 16px; border-bottom: 1px solid var(--line); }

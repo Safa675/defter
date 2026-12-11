@@ -56,6 +56,12 @@
         Makrolar
       </span>
     </button>
+    <button data-tab="bp">
+      <span class="tab-label">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h4l2.5-5 3 10 2.5-5H18"/></svg>
+        Tansiyon
+      </span>
+    </button>
     <button data-tab="connections">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="10" r="2.2"/><circle cx="15" cy="5.5" r="2.2"/><circle cx="15" cy="14.5" r="2.2"/><path d="M7 9l6-2.7M7 11l6 2.7"/></svg>
@@ -274,6 +280,35 @@
     </div>
   </section>
 
+  <section id="bp" class="view" hidden aria-labelledby="bp-title">
+    <div class="macro-wrap">
+      <header class="macro-heading">
+        <h1 id="bp-title" class="page-title">Tansiyon</h1>
+      </header>
+      <p id="bp-status" role="status"></p>
+      <button id="bp-retry" type="button" hidden>Tekrar dene</button>
+      <div id="bp-content" hidden>
+        <div id="bp-cards" class="bp-cards"></div>
+        <section class="macro-chart bp-chart" aria-labelledby="bp-chart-title">
+          <div class="macro-chart-head">
+            <h2 id="bp-chart-title">Günlük ortalamalar</h2>
+            <span>mmHg</span>
+          </div>
+          <div id="bp-plot"></div>
+          <div class="macro-legend">
+            <span class="bp-systolic"><i class="dot-key"></i>Sistolik (SYS)</span>
+            <span class="bp-diastolic"><i class="dot-key"></i>Diyastolik (DIA)</span>
+            <span><i class="line-key"></i>Referans</span>
+          </div>
+        </section>
+        <section aria-labelledby="bp-history-title">
+          <h2 id="bp-history-title" class="macro-days-title">Ölçüm geçmişi</h2>
+          <div id="bp-history"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
   <section id="connections" class="view" hidden aria-labelledby="conn-title">
     <div class="conn-wrap">
       <header class="conn-head">
@@ -317,6 +352,7 @@
 <script src="/static/records.js"></script>
 <script src="/static/mail.js"></script>
 <script src="/static/macros.js"></script>
+<script src="/static/blood-pressure.js"></script>
 <script src="/static/connections.js"></script>
 </body>
 </html>

@@ -29,14 +29,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from cfv import db
 from cfv_site import auth as authmod
-from cfv_site import connections, macros, mail_view, record_search
+from cfv_site import blood_pressure, connections, macros, mail_view, record_search
 from cfv_site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "d3-force.bundle.min.js": "text/javascript", "records.js": "text/javascript",
                 "macros.js": "text/javascript", "mail.js": "text/javascript",
-                "connections.js": "text/javascript"}
+                "connections.js": "text/javascript", "blood-pressure.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -282,6 +282,14 @@ def make_handler(app: App):
                     return self.json(macros.read(Path(vault)))
                 except (OSError, ValueError, KeyError, TypeError, csv.Error):
                     return self.json({"error": "Makro kayıtları okunamadı."}, 503)
+            if path == "/api/bp":
+                vault = os.environ.get("BRAIN_REPO")
+                if not vault or s.require_synthetic or s.model().synthetic:
+                    return self.json(blood_pressure.summarize([]))
+                try:
+                    return self.json(blood_pressure.read(Path(vault)))
+                except (OSError, ValueError, csv.Error):
+                    return self.json({"error": "Tansiyon kayıtları okunamadı."}, 503)
             if path == "/api/records":
                 with closing(s.checked_conn()) as conn:
                     result = record_search.find(conn, q.get("q", ""), q.get("source", "all"),
