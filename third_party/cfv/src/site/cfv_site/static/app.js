@@ -1221,13 +1221,14 @@ $('#mx').addEventListener('click', async e => {
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
   tl: 'Zaman çizgisi', records: 'Arama', notes: 'Notlar', mail: 'E-posta',
-  macros: 'Makrolar', bp: 'Tansiyon', connections: 'Bağlantılar', mx: 'Eşleşmeler',
+  fitness: 'Fitness', connections: 'Bağlantılar', mx: 'Eşleşmeler',
 };
-const HASH_TABS = new Set(['#records', '#notes', '#mail', '#macros', '#bp', '#connections', '#mx']);
+const HASH_TABS = new Set(['#records', '#notes', '#mail', '#fitness', '#fitness/bp', '#connections', '#mx']);
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 
 function tabFromHash(hash) {
+  if (['#macros', '#bp', '#fitness/bp'].includes(hash)) return 'fitness';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
   return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'records');
 }
@@ -1258,8 +1259,7 @@ function setTab(tab) {
   $('#records').hidden = tab !== 'records';
   $('#notes').hidden = tab !== 'notes';
   $('#mail').hidden = tab !== 'mail';
-  $('#macros').hidden = tab !== 'macros';
-  $('#bp').hidden = tab !== 'bp';
+  $('#fitness').hidden = tab !== 'fitness';
   $('#connections').hidden = tab !== 'connections';
   $('#sidebar')?.classList.toggle('tl-active', tab === 'tl');
   const mobTitle = $('#mob-title');
@@ -1270,12 +1270,17 @@ function setTab(tab) {
   } else if (tab === 'mail') {
     history.replaceState(null, '', '#mail');
     loadMail();
-  } else if (tab === 'macros') {
-    history.replaceState(null, '', '#macros');
-    loadMacros();
-  } else if (tab === 'bp') {
-    history.replaceState(null, '', '#bp');
-    loadBloodPressure();
+  } else if (tab === 'fitness') {
+    const pressureLink = location.hash === '#bp' || location.hash === '#fitness/bp';
+    history.replaceState(null, '', pressureLink ? '#fitness/bp' : '#fitness');
+    $('#fitness').scrollTop = 0;
+    const loaded = Promise.all([loadMacros(), loadBloodPressure()]);
+    if (pressureLink) loaded.then(() => {
+      if (location.hash === '#fitness/bp') {
+        $('#bp').focus({ preventScroll: true });
+        $('#bp').scrollIntoView({ block: 'start' });
+      }
+    });
   } else if (tab === 'connections') {
     history.replaceState(null, '', '#connections');
     loadConnections();
@@ -1289,6 +1294,7 @@ function setTab(tab) {
 }
 for (const b of document.querySelectorAll('.tabs button')) {
   b.onclick = () => {
+    if (b.dataset.tab === 'fitness') history.replaceState(null, '', '#fitness');
     setTab(b.dataset.tab);
     if (b.dataset.tab === 'records' && $('#record-detail').hidden) $('#record-form input[type="search"]').focus();
   };

@@ -91,7 +91,10 @@ def read(vault: Path, *, now: datetime | None = None) -> dict:
             if val is not None and val > 0:
                 targets[key] = val
 
-    grouped = read_rows(folder / "macros.csv")
+    try:
+        grouped = read_rows(folder / "macros.csv")
+    except FileNotFoundError:
+        grouped = {}
     try:
         archive = read_rows(folder / "macros-history-meals.csv")
     except FileNotFoundError:
@@ -118,4 +121,6 @@ def read(vault: Path, *, now: datetime | None = None) -> dict:
             meals.sort(key=lambda r: r["meal"])
         days.append({"date": day, **totals, "closed": date.fromisoformat(day) < today or rows[-1]["closed"],
                      "meals": meals, "note": rows[0]["note"] if summary else ""})
-    return {"days": days, "body": body, "targets": targets, "next_midnight": midnight.isoformat()}
+    phase = config.get("phase")
+    return {"days": days, "body": body, "targets": targets, "today": today.isoformat(),
+            "phase": phase.strip() if isinstance(phase, str) else "", "next_midnight": midnight.isoformat()}

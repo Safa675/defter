@@ -524,7 +524,7 @@ def _macros_item(vault: Path | None) -> dict:
         "last": days[-1]["date"] if days else (body[-1]["date"] if body else None),
         "updated_at": _iso_mtime(ledger),
         "detail": detail,
-        "tab": "macros",
+        "tab": "fitness",
         "filter": None,
         "subitems": [],
         "setup": None,

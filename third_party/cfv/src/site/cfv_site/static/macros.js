@@ -8,15 +8,16 @@ const loadMacros = (() => {
     ['carbs_g', 'Karbonhidrat', 'g'], ['fat_g', 'Yağ', 'g'],
   ];
   const amount = (n, unit) => n == null ? '—' : format.format(n) + ' ' + unit;
-  const rows = $('#macro-rows');
-  const range = $('#macro-range');
   const bodySection = $('#macro-body-section');
   const bodyMeta = $('#macro-body-meta');
   const bodyCharts = $('#macro-body-charts');
   const bodySummary = $('#macro-body-summary');
   const bodyRows = $('#macro-body-rows');
-  let data, request, selectedDay, midnightTimer;
-  let period = 0;
+  const calendar = $('#fitness-calendar');
+  const todayButton = $('#fitness-today');
+  const monthTitle = new Intl.DateTimeFormat('tr-TR', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+  const localDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Istanbul'});
+  let data, request, selectedDay, month, midnightTimer, byDay;
 
   function chart(days, key, title, unit, low, high, maintenance) {
     const values = days.map(d => d[key]).filter(n => n != null);
@@ -57,17 +58,9 @@ const loadMacros = (() => {
     return `${sign}${format.format(Math.abs(v))} ${unit}`;
   }
 
-  function bodyChart(allBody, windowBody, {key, secondaryKey, secondaryLabel, title, unit, target}) {
-    let pts = windowBody.filter(r => r[key] != null);
-    let scopeNote = '';
-    if (pts.length < 2) {
-      const full = allBody.filter(r => r[key] != null);
-      if (full.length > pts.length) {
-        pts = full;
-        if (period) scopeNote = 'Tümü';
-      }
-    }
-    const secPts = secondaryKey ? (scopeNote ? allBody : windowBody).filter(r => r[secondaryKey] != null) : [];
+  function bodyChart(allBody, {key, secondaryKey, secondaryLabel, title, unit, target}) {
+    const pts = allBody.filter(r => r[key] != null);
+    const secPts = secondaryKey ? allBody.filter(r => r[secondaryKey] != null) : [];
     const allPts = pts.length ? pts : secPts;
     if (!allPts.length) {
       return `<section class="macro-chart macro-${key}">
@@ -120,7 +113,7 @@ const loadMacros = (() => {
     const deltaHtml = deltaText ? ` <small class="${delta < 0 ? 'macro-delta-down' : 'macro-delta-up'}">(${deltaText})</small>` : '';
 
     const legendBits = [];
-    if (pts.length) legendBits.push(`<span><i class="dot-key"></i>${pts.length} ölçüm${scopeNote ? ' · ' + scopeNote : ''}</span>`);
+    if (pts.length) legendBits.push(`<span><i class="dot-key"></i>${pts.length} ölçüm</span>`);
     if (target != null) legendBits.push(`<span><i class="line-key"></i>Hedef ${amount(target, unit)}</span>`);
     if (secPts.length) legendBits.push(`<span><i class="sec-key"></i>${esc(secondaryLabel)} (${secPts.length})</span>`);
 
@@ -137,20 +130,22 @@ const loadMacros = (() => {
     </section>`;
   }
 
-  function renderBody(allBody, cutoff) {
-    if (!bodySection) return;
+  function renderBody(allBody) {
+    $('#fitness-body-empty').hidden = !!allBody.length;
+    $('#fitness-body-empty').textContent = 'Henüz vücut ölçümü kaydedilmemiş.';
+    bodyMeta.textContent = '';
     if (!allBody.length) {
       bodySection.hidden = true;
       return;
     }
     bodySection.hidden = false;
-    const windowBody = cutoff != null ? allBody.filter(r => toT(r.date) >= cutoff) : allBody;
+
     const t = data.targets || {};
     bodyCharts.innerHTML =
-      bodyChart(allBody, windowBody, {
+      bodyChart(allBody, {
         key: 'weight_kg', title: 'Kilo', unit: 'kg', target: t.weight_target_kg ?? null,
       }) +
-      bodyChart(allBody, windowBody, {
+      bodyChart(allBody, {
         key: 'waist_navel_cm', secondaryKey: 'waist_natural_cm', secondaryLabel: 'Doğal bel',
         title: 'Bel (göbek)', unit: 'cm', target: t.waist_target_cm ?? null,
       });
@@ -179,101 +174,160 @@ const loadMacros = (() => {
         ${meal.note ? `<small>${esc(meal.note)}</small>` : ''}</div></li>`).join('') + '</ol>' + (day.note ? `<p class="macro-detail-note">${esc(day.note)}</p>` : '');
   }
 
-  function drawRows(days) {
-    rows.innerHTML = days.slice().reverse().map(day => {
-      const open = day.date === selectedDay;
-      return `<tr class="macro-day${open ? ' is-open' : ''}" data-date="${day.date}">
-        <th scope="row"><button type="button" aria-expanded="${open}" aria-controls="meals-${day.date}">
-          <span class="macro-arrow" aria-hidden="true">${open ? '▾' : '▸'}</span>${fmtD(day.date)}
-          ${day.closed ? '' : '<small class="macro-open">Açık</small>'}</button></th>
-        ${metrics.map(([key,,unit]) => `<td>${day[key] == null ? '<span aria-label="Kaydedilmedi">—</span>' : amount(day[key], unit)}</td>`).join('')}
-        </tr><tr class="macro-detail" id="meals-${day.date}" ${open ? '' : 'hidden'}><td colspan="5">${open ? detail(day) : ''}</td></tr>`;
-    }).join('');
+  function targetScale(label, value, low, high, unit, series, maintenance = 0) {
+    const limit = Math.max(high * 1.22, maintenance, value ?? 0, 1);
+    const x = n => 256 * n / limit;
+    let summary = 'Değer kaydedilmedi';
+    if (value != null) {
+      if (value < low) summary = `Alt sınıra ${amount(low - value, unit)}`;
+      else if (value > high) summary = `Hedefin ${amount(value - high, unit)} üstünde`;
+      else summary = 'Hedef aralığında';
+    }
+    return `<div class="fitness-scale fitness-${series}">
+      <div><span>${label}</span><strong>${amount(value, unit)}</strong></div>
+      <svg viewBox="0 0 256 14" preserveAspectRatio="none" aria-hidden="true">
+        <rect class="fitness-scale-base" width="256" height="8" y="3" rx="3"/>
+        <rect class="fitness-scale-band" x="${x(low)}" y="1" width="${Math.max(1, x(high) - x(low))}" height="12"/>
+        ${value == null ? '' : `<rect class="fitness-scale-value" width="${x(value)}" y="5" height="4" rx="2"/>
+          <line class="fitness-scale-marker" x1="${x(value)}" x2="${x(value)}" y1="2" y2="12"/>`}
+      </svg>
+      <div class="fitness-scale-caption"><span>Hedef ${format.format(low)}–${amount(high, unit)}</span><span>${summary}</span></div>
+    </div>`;
   }
 
-  function render() {
-    const allDays = data.days || [];
-    const allBody = data.body || [];
-    const latest = allDays.length ? toT(allDays.at(-1).date) : (allBody.length ? toT(allBody.at(-1).date) : 0);
-    const cutoff = period ? latest - (period - 1) * DAY : null;
-    const days = cutoff != null ? allDays.filter(d => toT(d.date) >= cutoff) : allDays;
-    const opened = days.filter(d => !d.closed).length;
+  function renderDay() {
+    const day = byDay.get(selectedDay);
     const t = data.targets;
-    if (days.length) {
-      $('#macro-coverage').textContent = `${fmtD(days[0].date)} – ${fmtD(days.at(-1).date)} · ${days.length} kayıtlı gün` +
-        (opened ? ` · ${opened} gün açık` : '');
-      $('#macro-charts').innerHTML = chart(days, 'kcal', 'Kalori', 'kcal', t.kcal_min, t.kcal_max, t.maintenance_kcal) +
-        chart(days, 'protein_g', 'Protein', 'g', t.protein_min_g, t.protein_max_g);
-      drawRows(days);
-    } else {
-      $('#macro-coverage').textContent = `${allBody.length} vücut ölçümü`;
-      $('#macro-charts').innerHTML = '';
-      rows.innerHTML = '';
-    }
-    renderBody(allBody, cutoff);
-    for (const b of range.querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.days === period));
+    const isToday = selectedDay === data.today;
+    todayButton.hidden = isToday && month === selectedDay.slice(0, 7);
+    $('#fitness-day-title').textContent = isToday ? 'Bugün · ' + fmtD(selectedDay) : fmtD(selectedDay);
+    const totals = t ? targetScale('Enerji', day?.kcal, t.kcal_min, t.kcal_max, 'kcal', 'energy', t.maintenance_kcal) +
+      targetScale('Protein', day?.protein_g, t.protein_min_g, t.protein_max_g, 'g', 'protein') :
+      day ? `<p>${amount(day.kcal, 'kcal')} · Protein ${amount(day.protein_g, 'g')}</p>` : '';
+    const mealBlock = day ? `<div class="fitness-meal-head"><h3>Öğünler</h3>
+      <span>Karbonhidrat ${amount(day.carbs_g, 'g')} · Yağ ${amount(day.fat_g, 'g')}${day.closed ? '' : ' · Açık'}</span></div>
+      ${detail(day)}` : '<p class="muted fitness-empty">Bu gün için beslenme kaydı yok.</p>';
+    $('#fitness-day-detail').innerHTML = totals + mealBlock;
   }
 
-  rows.addEventListener('click', event => {
-    const tr = event.target.closest('.macro-day');
-    if (!tr) return;
-    const old = rows.querySelector('.is-open');
-    if (old) {
-      old.classList.remove('is-open');
-      old.nextElementSibling.hidden = true;
-      old.querySelector('button').setAttribute('aria-expanded', 'false');
-      old.querySelector('.macro-arrow').textContent = '▸';
+  function moveMonth(step) {
+    const cursor = new Date(toT(month + '-01'));
+    cursor.setUTCMonth(cursor.getUTCMonth() + step);
+    return toD(cursor).slice(0, 7);
+  }
+
+  function renderMonth() {
+    const start = toT(month + '-01');
+    const end = toT(moveMonth(1) + '-01');
+    $('#fitness-month-title').textContent = monthTitle.format(start);
+    const allDays = data.days;
+    const firstMonth = allDays.length ? allDays[0].date.slice(0, 7) : data.today.slice(0, 7);
+    const lastMonth = [allDays.at(-1)?.date.slice(0, 7) || '', data.today.slice(0, 7)].sort().at(-1);
+    $('[data-month-step="-1"]').disabled = month <= firstMonth;
+    $('[data-month-step="1"]').disabled = month >= lastMonth;
+    const t = data.targets;
+    const pad = (new Date(start).getUTCDay() + 6) % 7;
+    const cells = Array(pad).fill('<span aria-hidden="true"></span>');
+    for (let time = start; time < end; time += DAY) {
+      const day = toD(time);
+      const row = byDay.get(day);
+      let band = '';
+      if (t && row?.kcal != null) {
+        if (row.kcal < t.kcal_min) band = 'under';
+        else if (row.kcal <= t.kcal_max) band = 'in';
+        else band = row.kcal > t.maintenance_kcal ? 'high' : 'over';
+      }
+      const protein = !!t && row?.protein_g != null && row.protein_g >= t.protein_min_g;
+      const label = fmtD(day) + (row ? `, ${amount(row.kcal, 'kcal')}, protein ${amount(row.protein_g, 'g')}` : ', kayıt yok');
+      cells.push(`<button type="button" class="fitness-cell${band ? ' fitness-' + band : ''}${row ? ' has-record' : ''}"
+        data-date="${day}" aria-label="${label}" aria-pressed="${day === selectedDay}"${day === data.today ? ' aria-current="date"' : ''}>
+        <span>${+day.slice(-2)}</span><small>${row?.kcal == null ? '' : format.format(Math.round(row.kcal))}</small>
+        ${protein ? '<i class="fitness-protein-dot" aria-hidden="true"></i>' : ''}
+      </button>`);
     }
-    selectedDay = old === tr ? null : tr.dataset.date;
-    if (selectedDay) {
-      tr.classList.add('is-open');
-      tr.querySelector('button').setAttribute('aria-expanded', 'true');
-      tr.querySelector('.macro-arrow').textContent = '▾';
-      tr.nextElementSibling.cells[0].innerHTML = detail(data.days.find(d => d.date === selectedDay));
-      tr.nextElementSibling.hidden = false;
-    }
+    calendar.innerHTML = cells.join('');
+    const visible = allDays.filter(day => day.date.startsWith(month));
+    const trends = $('#fitness-trends');
+    trends.hidden = !visible.length || !t;
+    $('#macro-charts').innerHTML = trends.hidden ? '' :
+      chart(visible, 'kcal', 'Enerji', 'kcal', t.kcal_min, t.kcal_max, t.maintenance_kcal) +
+      chart(visible, 'protein_g', 'Protein', 'g', t.protein_min_g, t.protein_max_g);
+    $('.fitness-legend').hidden = !t;
+  }
+
+  calendar.addEventListener('click', event => {
+    const cell = event.target.closest('button[data-date]');
+    if (!cell) return;
+    calendar.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+    cell.setAttribute('aria-pressed', 'true');
+    selectedDay = cell.dataset.date;
+    renderDay();
   });
-  range.addEventListener('click', event => {
-    const button = event.target.closest('button[data-days]');
-    if (button) { period = +button.dataset.days; render(); }
+  for (const button of document.querySelectorAll('[data-month-step]')) {
+    button.addEventListener('click', () => {
+      month = moveMonth(+button.dataset.monthStep);
+      renderMonth();
+      todayButton.hidden = month === data.today.slice(0, 7) && selectedDay === data.today;
+      if (button.disabled) $('[data-month-step]:enabled')?.focus();
+    });
+  }
+  todayButton.addEventListener('click', () => {
+    selectedDay = data.today;
+    month = selectedDay.slice(0, 7);
+    renderMonth();
+    renderDay();
+    calendar.querySelector('[aria-current="date"]')?.focus();
   });
+  for (const button of document.querySelectorAll('[data-fitness-jump]')) {
+    button.addEventListener('click', () => {
+      const section = document.getElementById(button.dataset.fitnessJump);
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    });
+  }
 
   async function load() {
     request?.abort();
     const current = request = new AbortController();
-    const status = $('#macro-status');
-    $('#macro-retry').hidden = true;
+    const status = $('#macro-status'), retry = $('#macro-retry'), content = $('#macro-content');
+    const phase = $('#fitness-phase');
+    retry.hidden = true;
     status.hidden = false;
-    status.textContent = 'Makrolar yükleniyor…';
+    status.textContent = 'Beslenme kayıtları yükleniyor…';
     try {
       const response = await api('/api/macros', {signal: current.signal});
       if (current.signal.aborted) return;
-      data = response;
+      const today = response.today || localDate.format(new Date());
+      if (!selectedDay || selectedDay === data?.today) selectedDay = today;
+      if (!month || month === data?.today.slice(0, 7) && selectedDay === today) month = selectedDay.slice(0, 7);
+      data = { ...response, today };
+      byDay = new Map(data.days.map(day => [day.date, day]));
+      const endDate = data.phase?.match(/\b([0-9]{4}-[0-9]{2}-[0-9]{2})(?:'[ae])?(?: tarihine)? kadar\b/i)?.[1];
+      const daysLeft = endDate ? (toT(endDate) - toT(today)) / DAY : null;
+      phase.textContent = (data.phase || '') + (daysLeft > 0 ? ` · ${daysLeft} gün kaldı` : '');
+      phase.hidden = !data.phase;
+      content.hidden = false;
+      status.hidden = true;
+      renderDay();
+      renderMonth();
+      renderBody(data.body || []);
       clearTimeout(midnightTimer);
-      if (data.next_midnight && data.days.some(day => !day.closed)) {
+      if (data.next_midnight) {
         const remaining = Date.parse(data.next_midnight) - Date.now();
-        midnightTimer = setTimeout(() => { if (!$('#macros').hidden) load(); }, Math.max(1000, remaining + 100));
-      }
-      const empty = !(data.days && data.days.length) && !(data.body && data.body.length);
-      $('#macro-content').hidden = range.hidden = empty;
-      status.hidden = !empty;
-      if (empty) {
-        $('#macro-coverage').textContent = '';
-        status.textContent = 'Gösterilecek makro kaydı yok.';
-      } else {
-        if (selectedDay === undefined && data.days?.length) selectedDay = data.days.at(-1).date;
-        render();
+        midnightTimer = setTimeout(() => { if (!$('#fitness').hidden) load(); }, Math.max(1000, remaining + 100));
       }
     } catch (error) {
       if (current.signal.aborted) return;
-      $('#macro-content').hidden = range.hidden = true;
-      $('#macro-coverage').textContent = '';
-      status.textContent = 'Makro kayıtları yüklenemedi.';
-      $('#macro-retry').hidden = false;
+      phase.hidden = content.hidden = bodySection.hidden = true;
+      $('#fitness-body-empty').textContent = 'Vücut ölçümleri yüklenemedi.';
+      $('#fitness-body-empty').hidden = false;
+      bodyMeta.textContent = '';
+      status.textContent = 'Beslenme kayıtları yüklenemedi.';
+      retry.hidden = false;
     }
   }
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !$('#macros').hidden && data?.next_midnight &&
+    if (!document.hidden && !$('#fitness').hidden && data?.next_midnight &&
         Date.now() >= Date.parse(data.next_midnight)) load();
   });
   $('#macro-retry').addEventListener('click', load);
