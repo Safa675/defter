@@ -56,8 +56,7 @@ def record_changes(conn: sqlite3.Connection, now: dt.datetime, known_sources: se
     old = {row[0]: row[1:] for row in conn.execute("SELECT ref, kind, title, hash, change FROM brain_change")}
     rows, seen = [], set()
     records = conn.execute("SELECT r.ref, e.kind, e.title, e.body, e.start_utc, e.payload, s.kind FROM brain_reference r "
-                           "JOIN event e ON e.id=r.event_id JOIN source s ON s.id=e.source_id "
-                           "WHERE s.kind <> 'google-photos'")
+                           "JOIN event e ON e.id=r.event_id JOIN source s ON s.id=e.source_id")
     for ref, kind, title, body, start, payload, source in records:
         seen.add(ref)
         digest = hashlib.sha256("\0".join((title or "", body or "", start or "")).encode()).hexdigest()

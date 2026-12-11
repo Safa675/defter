@@ -1,38 +1,58 @@
-"""Import links captured by the local Google Photos browser extension."""
+"""Read-only MCP tools for the signed-in local Google Photos browser."""
 from __future__ import annotations
 
-import datetime as dt
 import json
 import re
+import subprocess
 from pathlib import Path
+from typing import TypedDict
 
-from cfv.ingest import Batch, drop_other_snapshots
-from cfv.timeutil import DEFAULT_TZ
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
-_ITEM_URL = re.compile(r"https://photos\.google\.com/(?:u/[0-9]+/)?photo/([A-Za-z0-9_-]+)")
-_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_BROWSER = Path(__file__).with_name("google_photos_browser.mjs")
+_PHOTO_URL = re.compile(r"https://photos\.google\.com/(?:u/[0-9]+/)?photo/[A-Za-z0-9_-]+")
 
 
-def ingest(conn, folder: Path) -> int:
-    records = {}
-    for path in sorted(folder.glob("google-photos-*.json")):
-        record = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(record, dict):
-            raise ValueError(f"Invalid Google Photos record in {path.name}")
-        url, day, kind = (record.get(key) for key in ("url", "day", "kind"))
-        item = _ITEM_URL.fullmatch(url) if isinstance(url, str) else None
-        if not item or not isinstance(day, str) or not _DAY.fullmatch(day) or kind not in ("photo", "video"):
-            raise ValueError(f"Invalid URL, date or media type in {path.name}")
-        try:
-            taken = dt.date.fromisoformat(day)
-        except ValueError:
-            raise ValueError(f"Invalid capture date in {path.name}") from None
-        records[item[1]] = (url, taken, kind)
+class GooglePhoto(TypedDict):
+    url: str
+    label: str
 
-    batch = Batch(conn, "google-photos", folder, "defter.google_photos@1")
-    drop_other_snapshots(conn, batch.kind, batch.source_id)
-    for item_id, (url, taken, kind) in records.items():
-        batch.event(item_id, kind, dt.datetime.combine(taken, dt.time(), DEFAULT_TZ),
-                    day=taken.isoformat(), time_quality="day", title="Google Fotoğraflar",
-                    payload={"google_photos_url": url})
-    return batch.count
+
+def _run_browser(profile: Path, request: dict):
+    try:
+        result = subprocess.run(
+            ["node", str(_BROWSER), str(profile)], input=json.dumps(request), text=True,
+            capture_output=True, timeout=40,
+        )
+    except FileNotFoundError:
+        raise ToolError("Google Photos access requires Node.js 22 or newer on this computer.") from None
+    except subprocess.TimeoutExpired:
+        raise ToolError("The local Google Photos browser timed out.") from None
+    if result.returncode:
+        raise ToolError(result.stderr.strip() or "The local Google Photos browser failed.")
+    return json.loads(result.stdout)
+
+
+def register(server: MCPServer, profile: Path) -> None:
+    read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=True)
+
+    @server.tool(annotations=read_only)
+    def search_google_photos(query: str, limit: int = 10) -> list[GooglePhoto]:
+        """Search the owner's live Google Photos library. Pass a returned URL to open_google_photo to see the image."""
+        query = query.strip()
+        if not query or len(query) > 250 or not 1 <= limit <= 30:
+            raise ToolError("Give a query of 1–250 characters and a limit of 1–30 results.")
+        return _run_browser(profile, {"action": "search", "query": query, "limit": limit})
+
+    @server.tool(annotations=read_only, structured_output=False)
+    def open_google_photo(url: str) -> CallToolResult:
+        """Open a photo from search_google_photos and return a viewable JPEG preview to the agent."""
+        if not _PHOTO_URL.fullmatch(url):
+            raise ToolError("Use a Google Photos item URL returned by search_google_photos.")
+        image = _run_browser(profile, {"action": "open", "url": url})
+        return CallToolResult(content=[
+            TextContent(type="text", text=url),
+            ImageContent(type="image", data=image, mime_type="image/jpeg"),
+        ])
