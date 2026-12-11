@@ -32,6 +32,23 @@ selected by `BRAIN_REPO` (default `~/brain/repo`) whenever the tab opens. Dated 
 `macros-history-meals.csv`. A tracked day closes at midnight in Europe/Istanbul or
 when its last meal is explicitly marked closed. The synthetic demo serves an empty ledger.
 
+Open **Tansiyon** at `http://localhost:3050/#bp` for home blood pressure and pulse.
+Add `notes/personal/fitness/blood-pressure.csv` within the private vault selected by `BRAIN_REPO`:
+
+```csv
+date,time,systolic,diastolic,pulse,arm,posture,note,source
+```
+
+Use `YYYY-MM-DD` and optional local `HH:MM`. Systolic and diastolic are required,
+pulse is optional, and each numeric reading accepts integers from 1 to 300.
+Systolic must exceed diastolic. Multiple readings may share a date or time.
+Consecutive readings up to 15 minutes apart on the same date form a session.
+Readings without a time appear in their own group for that date. The 7- and 30-day
+averages count each reading in those calendar windows through today in
+Europe/Istanbul. Pulse averages use only readings that include pulse.
+The authenticated `/api/bp` endpoint reads the file when the tab opens.
+A missing ledger displays an empty state.
+
 Open **Bağlantılar** at `http://localhost:3050/#connections` for a live overview of
 every connected source (email accounts, WhatsApp, second-brain notes, AI archives,
 semantic vector coverage, macros, calendar, contacts, and photos).

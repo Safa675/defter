@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "site"))  #
 import http.client
 import json
 import threading
+from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlencode
 
@@ -201,6 +202,12 @@ def test_empty_password_rejected_over_http(server):
 # ------------------------------------------------------------------ HTTP
 @pytest.fixture
 def server(store, tmp_path):
+    with running_server(store, tmp_path) as port:
+        yield port
+
+
+@contextmanager
+def running_server(store, tmp_path):
     a = authmod.Auth(tmp_path / "st")
     a.set_password(PW)
     app = App(store, a)
@@ -208,8 +215,11 @@ def server(store, tmp_path):
     port = httpd.server_address[1]
     app.origins = {f"http://127.0.0.1:{port}"}
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield port
-    httpd.shutdown()
+    try:
+        yield port
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 def req(port, method, path, body=None, headers=None):
@@ -227,7 +237,7 @@ PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static
              "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
              "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1",
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
-             "/api/macros", "/api/mail", "/api/mail/1", "/api/connections",
+             "/api/macros", "/static/blood-pressure.js", "/api/bp", "/api/mail", "/api/mail/1", "/api/connections",
              "/api/event/1", "/olmayan"]
 
 
@@ -256,6 +266,51 @@ def test_synthetic_site_keeps_private_macros_separate(server, monkeypatch, tmp_p
     cookie = r.getheader("Set-Cookie").split(";", 1)[0]
     r, body = req(server, "GET", "/api/macros", headers={"Cookie": cookie})
     assert r.status == 200 and json.loads(body) == {"targets": None, "days": []}
+
+
+def test_bp_api_private_ledger_and_bad_row(tmp_path, monkeypatch):
+    from cfv import db
+    from cfv_site import blood_pressure as bp
+
+    vault = tmp_path / "vault"
+    ledger = vault / bp.LEDGER
+    ledger.parent.mkdir(parents=True)
+    monkeypatch.setenv("BRAIN_REPO", str(vault))
+    store = Store(db.init_db(tmp_path / "test.sqlite"), Decisions(tmp_path / "decisions.sqlite"),
+                  require_synthetic=False, life_dir=tmp_path / "life")
+    with running_server(store, tmp_path) as port:
+        response, _ = login(port)
+        headers = {"Cookie": response.getheader("Set-Cookie").split(";", 1)[0]}
+        response, body = req(port, "GET", "/api/bp", headers=headers)
+        assert response.status == 200 and json.loads(body) == bp.summarize([])
+
+        header = "date,time,systolic,diastolic,pulse,note\n"
+        ledger.write_text(header + "2026-12-11,09:00,125,82,67,fixture\n", encoding="utf-8")
+        response, body = req(port, "GET", "/api/bp", headers=headers)
+        assert response.status == 200 and response.getheader("Cache-Control") == "no-store"
+        result = json.loads(body)
+        assert result["readings"][0]["note"] == "fixture"
+        assert result["days"][0]["sessions"][0]["first_reading"] == 0
+        assert result["days"][0]["systolic"] == 125
+        assert result["reference_band"] == "stage_1"
+        assert set(result["rolling"]) == {"7d", "30d"}
+
+        ledger.write_text(header + "2026-12-11,,private-example,80,,\n", encoding="utf-8")
+        response, body = req(port, "GET", "/api/bp", headers=headers)
+        assert response.status == 503 and b"private-example" not in body
+
+
+def test_synthetic_site_keeps_blood_pressure_private(server, monkeypatch, tmp_path):
+    from cfv_site import blood_pressure as bp
+
+    ledger = tmp_path / bp.LEDGER
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text("date,systolic,diastolic\n2026-12-11,125,82\n", encoding="utf-8")
+    monkeypatch.setenv("BRAIN_REPO", str(tmp_path))
+    response, _ = login(server)
+    headers = {"Cookie": response.getheader("Set-Cookie").split(";", 1)[0]}
+    response, body = req(server, "GET", "/api/bp", headers=headers)
+    assert response.status == 200 and json.loads(body) == bp.summarize([])
 
 
 def test_login_flow(server):

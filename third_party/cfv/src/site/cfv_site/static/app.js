@@ -1221,9 +1221,9 @@ $('#mx').addEventListener('click', async e => {
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
   tl: 'Zaman çizgisi', records: 'Kayıt ara', mail: 'E-posta',
-  macros: 'Makrolar', connections: 'Bağlantılar', mx: 'Eşleşmeler',
+  macros: 'Makrolar', bp: 'Tansiyon', connections: 'Bağlantılar', mx: 'Eşleşmeler',
 };
-const HASH_TABS = new Set(['#records', '#mail', '#macros', '#connections', '#mx']);
+const HASH_TABS = new Set(['#records', '#mail', '#macros', '#bp', '#connections', '#mx']);
 
 function setMenuOpen(open) {
   const sb = $('#sidebar');
@@ -1246,6 +1246,7 @@ function setTab(tab) {
   $('#records').hidden = tab !== 'records';
   $('#mail').hidden = tab !== 'mail';
   $('#macros').hidden = tab !== 'macros';
+  $('#bp').hidden = tab !== 'bp';
   $('#connections').hidden = tab !== 'connections';
   $('#sidebar')?.classList.toggle('tl-active', tab === 'tl');
   const mobTitle = $('#mob-title');
@@ -1260,6 +1261,9 @@ function setTab(tab) {
   } else if (tab === 'macros') {
     history.replaceState(null, '', '#macros');
     loadMacros();
+  } else if (tab === 'bp') {
+    history.replaceState(null, '', '#bp');
+    loadBloodPressure();
   } else if (tab === 'connections') {
     history.replaceState(null, '', '#connections');
     loadConnections();
