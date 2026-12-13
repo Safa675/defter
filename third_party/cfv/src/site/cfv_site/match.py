@@ -169,6 +169,16 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
             buckets[n.split()[0]].append((al, n))
         for n in {n.replace(".", "") for n in names if n}:
             full_names[(al.key[0], n)].add(al.person_id)
+    # Numaralı kimlikler (WhatsApp numarası, rehberde numarası olan kart): ayrı kişiler ad benzese de ayrıdır
+    # (iki WhatsApp numarası gibi). Yoksa rehber aktarımı her kartı aynı adlı öteki numaralarla eşler.
+    with_number = {al.person_id for al in aliases.values()
+                   if al.key[0] == "phone" or (al.key[0] == "whatsapp" and phone_digits(al.key[1]))}
+
+    def numbered(al: Alias) -> bool:
+        if al.key[0] == "whatsapp":
+            return phone_digits(al.key[1]) is not None
+        return al.key[0] == "phone" or (al.key[0] == "contacts" and al.person_id in with_number)
+
     for first, items in buckets.items():
         if len(first) < 2:  # tek harf ("e", "x11" → "x") ad değildir
             continue
@@ -180,6 +190,9 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
         for i, (a, na) in enumerate(items):
             for b, nb in items[i + 1:]:
                 if a.key[0] == b.key[0]:
+                    continue
+                if (a.person_id != b.person_id and {a.key[0], b.key[0]} & {"contacts", "phone"}
+                        and numbered(a) and numbered(b)):
                     continue
                 ta, tb = na.replace(".", "").split(), nb.replace(".", "").split()
                 via_email = na != a.norm or nb != b.norm  # e-posta adresinden çıkarılan ad
@@ -193,6 +206,8 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
                     put(a.key, b.key, "email_name" if via_email else "name_exact",
                         confidence,
                         names=[a.name, b.name], unique=unique)
+                elif "whatsapp" in (a.key[0], b.key[0]) and {a.key[0], b.key[0]} & {"contacts", "phone"}:
+                    continue  # rehber ↔ sohbet: yalnız tam ad eşleşmesi sorulur
                 elif len(ta) > 1 and len(tb) > 1 and ta[0] == tb[0] and (
                         ta[1].startswith(tb[1]) or tb[1].startswith(ta[1])):
                     put(a.key, b.key, "name_prefix", 0.6, names=[a.name, b.name])
@@ -323,7 +338,9 @@ def build(aliases: dict[Key, Alias], candidates: list[Candidate], effective: dic
                 status[(c.a, c.b)] = "blocked"
     for c in cands:
         if (c.a, c.b) not in status:
-            status[(c.a, c.b)] = "implied" if g.find(c.a) == g.find(c.b) else "pending"
+            ra, rb = g.find(c.a), g.find(c.b)
+            # iki grup arasında 'farklı' kararı varsa bu çift de sorulmaz ('aynı' cevabı uygulanamazdı)
+            status[(c.a, c.b)] = "implied" if ra == rb else "blocked" if g.conflict(ra, rb) else "pending"
     group_of = {k: g.find(k) for k in aliases}
     groups: dict[Key, list[Key]] = defaultdict(list)
     for k, r in group_of.items():
