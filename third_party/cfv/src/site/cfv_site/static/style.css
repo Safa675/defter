@@ -163,7 +163,7 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .mcard .acts { display: flex; flex-direction: column; gap: 6px; }
 .st { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .st-auto { color: var(--calendar); } .st-same { color: var(--ok); } .st-different { color: var(--bad); }
-.st-blocked { color: var(--muted); } .st-pending { color: var(--accent); }
+.st-blocked { color: var(--muted); } .st-pending { color: var(--accent); } .st-dismissed { color: var(--muted); }
 .hist { font-size: 13px; display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .hist .d { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hist.undone { opacity: .5; }

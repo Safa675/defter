@@ -35,7 +35,24 @@ METHOD_LABEL = {
     "name_prefix": "isim kısaltması",
     "first_name": "aynı ilk isim",
     "email_name": "e-posta adı",
+    "email_phone": "e-postada telefon",
+    "whatsapp_email": "WhatsApp'ta e-posta",
+    "role_address": "ortak/otomatik adres",
+    "surname_conflict": "farklı soyad",
+    "other_number": "başka WhatsApp numarası",
 }
+
+# Kişiye değil kuruma/servise ait gönderici adresleri: adın görünen kısmı tek tek kişileri taşır
+# ("Mirza <noreply@github.com>", "Tuna <invitations@linkedin.com>"), adres hiçbirinin değildir.
+ROLE_WORDS = frozenset("""
+noreply donotreply notification notifications notify alert alerts mailer mailerdaemon postmaster bounce bounces
+newsletter newsletters news marketing promo promotions update updates billing invoice invoices receipt receipts
+support help info information hello team admin security account accounts service services feedback welcome digest
+auto system robot bot invitations invitation invite verify verification contact events careers jobs sales orders
+order shop store members community messages reply reminders calendar
+bilgi iletisim destek bildirim bildirimler duyuru duyurular kampanya haber haberler musteri hizmetler fatura
+""".split())
+_UUIDISH = re.compile(r"^[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{8,12}$")
 
 
 def norm_name(s: str | None) -> str:
@@ -62,6 +79,17 @@ def email_local_name(alias: str) -> str:
     """'asli.kaya@ornek.com' → 'asli kaya'."""
     local = alias.split("@", 1)[0]
     return norm_name(re.sub(r"[._\-+0-9]+", " ", local))
+
+
+def role_address(alias: str) -> bool:
+    """E-posta adresi bir kişinin değil, bir servisin/kurumun ortak adresi mi (no-reply, info, bilgi, uuid…)?"""
+    if "@" not in alias:
+        return False
+    local = alias.split("@", 1)[0].lower()
+    flat = re.sub(r"[._+\-]", "", local)
+    if "noreply" in flat or "donotreply" in flat or _UUIDISH.match(local):
+        return True
+    return any(part in ROLE_WORDS for part in re.split(r"[._+\-]+", local) if part)
 
 
 @dataclass
@@ -135,6 +163,8 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
         for n in {n.replace(".", "") for n in names if n}:
             full_names[(al.key[0], n)].add(al.person_id)
     for first, items in buckets.items():
+        if len(first) < 2:  # tek harf ("e", "x11" → "x") ad değildir
+            continue
         if len(items) > 60:  # "ahmet" gibi çok yaygın tek isimde patlamasın
             items = [it for it in items if len(it[1].split()) > 1]
         firsts = defaultdict(int)
@@ -149,7 +179,9 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
                 if na.replace(".", "") == nb.replace(".", "") and len(ta) > 1:
                     name = na.replace(".", "")
                     unique = len(full_names[(a.key[0], name)]) == len(full_names[(b.key[0], name)]) == 1
-                    automatic = unique and all(len(part) > 1 for part in ta)
+                    # ortak adres (noreply@github.com, info@…) kişiye otomatik bağlanmaz
+                    shared = any(k[0] == "email" and role_address(k[1]) for k in (a.key, b.key))
+                    automatic = unique and all(len(part) > 1 for part in ta) and not shared
                     confidence = NAME_EXACT_UNIQUE if automatic else (0.7 if via_email else 0.8)
                     put(a.key, b.key, "email_name" if via_email else "name_exact",
                         confidence,
@@ -228,8 +260,9 @@ class Groups:
 def build(aliases: dict[Key, Alias], candidates: list[Candidate], effective: dict) -> dict:
     """→ {'group_of': Key→kök, 'groups': kök→[Key], 'edges': kök→[Edge], 'status': çift→durum}.
 
-    durum: 'auto' (otomatik birleşti), 'same'/'different' (Tuna), 'pending', 'blocked'
-    (otomatik ama 'different' kısıtı engelledi), 'implied' (başka bağlarla zaten aynı grupta)."""
+    durum: 'auto' (otomatik birleşti: eşik ya da automatch kararı), 'dismissed' (automatch 'farklı' dedi),
+    'same'/'different' (elle), 'pending', 'blocked' (otomatik ama 'different' kısıtı engelledi),
+    'implied' (başka bağlarla zaten aynı grupta)."""
     g = Groups(aliases.keys())
     status: dict[tuple[Key, Key], str] = {}
     edges: list[Edge] = []
@@ -240,11 +273,17 @@ def build(aliases: dict[Key, Alias], candidates: list[Candidate], effective: dic
     for (a, b), d in sorted(effective.items(), key=lambda kv: kv[1]["id"]):
         if d["verdict"] == "same" and a in aliases and b in aliases:
             if g.union(a, b):
-                edges.append(Edge(a, b, "tuna", "manual", 1.0, d["id"]))
+                if d.get("actor") == "auto":
+                    edges.append(Edge(a, b, "auto", d.get("method") or "auto", d.get("confidence") or 0.0, d["id"]))
+                else:
+                    edges.append(Edge(a, b, "tuna", "manual", 1.0, d["id"]))
     cands = sorted(candidates, key=lambda c: -c.confidence)
     for c in cands:
         d = effective.get((c.a, c.b))
         if d:
+            if d.get("actor") == "auto":  # automatch kararı: elle karardan ayrı görünsün
+                status[(c.a, c.b)] = "auto" if d["verdict"] == "same" else "dismissed"
+                continue
             status[(c.a, c.b)] = d["verdict"]
             if d["verdict"] == "same":
                 for e in edges:

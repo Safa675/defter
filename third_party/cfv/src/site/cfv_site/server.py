@@ -486,7 +486,7 @@ def make_handler(app: App):
                 return self.json(result)
             if path == "/api/matches":
                 st = q.get("status", "pending")
-                if st not in ("pending", "auto", "same", "different", "blocked", "all"):
+                if st not in ("pending", "auto", "dismissed", "same", "different", "blocked", "all"):
                     raise ValueError
                 return self.json(s.matches(st))
             m = re.fullmatch(r"/api/person/(\d+)", path)
@@ -620,9 +620,16 @@ def main(argv=None):
     sp.add_argument("--host", default=os.environ.get("CFV_SITE_HOST", "127.0.0.1"))
     sp.add_argument("--port", type=int, default=int(os.environ.get("CFV_SITE_PORT", "3050")))
     sub.add_parser("set-password")
+    am = sub.add_parser("automatch", help="bekleyen eşleşmeleri kesin kanıtla karara bağla (varsayılan: deneme)")
+    am.add_argument("--apply", action="store_true", help="kararları decisions.sqlite'a yaz")
+    am.add_argument("--undo", metavar="BATCH", help="bir otomatik çalışmanın kararlarını geri al")
+    am.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.cmd == "set-password":
         sys.exit(authmod.set_password_cli())
+    if a.cmd == "automatch":
+        from cfv_site import automatch
+        sys.exit(automatch.cli(a.apply, a.undo, a.json))
 
     serve(a.host, a.port)
 

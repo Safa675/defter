@@ -50,6 +50,18 @@ Europe/Istanbul. Pulse averages use only readings that include pulse.
 The authenticated `/api/bp` endpoint reads the file when the tab opens.
 A missing ledger displays an empty state.
 
+Open **Eşleşmeler** at `http://localhost:3050/#mx` to review which e-mail and WhatsApp
+identities belong to the same person. `./defter-site automatch` settles pending suggestions
+from exact evidence and prints what it would decide without writing anything; add `--apply`
+to record those decisions. A WhatsApp number in that sender's e-mail, or the e-mail address
+in that contact's own WhatsApp message, merges the two. A shared sender address (`noreply@`,
+`info@`, `bilgi@`, `invitations@`), first names whose surnames don't overlap, or a second
+WhatsApp number for someone already linked to one keeps them apart. Everything else, such as
+a first name alone, stays for review. Auto decisions show under **Otomatik** and **Otomatik
+ayrılan** with the rule and its confidence. Undo them one by one, or a whole run with
+`--undo BATCH`. The command never changes a pair that already has a decision, including one
+you undid.
+
 Open **Bağlantılar** at `http://localhost:3050/#connections` for a live overview of
 every connected source (email accounts, WhatsApp, second-brain notes, AI archives,
 semantic vector coverage, macros, calendar, contacts, and photos).

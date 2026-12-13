@@ -1167,8 +1167,8 @@ $('#lightbox').onclick = () => { $('#lightbox').hidden = true; };
 
 // ------------------------------------------------------------------ eşleşmeler sekmesi
 let mxStatus = 'pending';
-const MX_SEG = [['pending', 'Bekleyen'], ['auto', 'Otomatik'], ['same', 'Onaylanan'], ['different', 'Reddedilen'], ['all', 'Hepsi']];
-const ST_LABEL = { pending: 'bekliyor', auto: 'otomatik', same: 'aynı (Tuna)', different: 'farklı (Tuna)', blocked: 'engellendi' };
+const MX_SEG = [['pending', 'Bekleyen'], ['auto', 'Otomatik'], ['dismissed', 'Otomatik ayrılan'], ['same', 'Onaylanan'], ['different', 'Reddedilen'], ['all', 'Hepsi']];
+const ST_LABEL = { pending: 'bekliyor', auto: 'otomatik', dismissed: 'otomatik farklı', same: 'aynı (Tuna)', different: 'farklı (Tuna)', blocked: 'engellendi' };
 
 async function loadMatches() {
   const m = await api(`/api/matches?status=${mxStatus}`);
@@ -1181,6 +1181,7 @@ async function loadMatches() {
   $('#mx-hist').innerHTML = m.history.length ? m.history.map(h => `<div class="hist ${h.undone_at ? 'undone' : ''}">
     <span class="d">${esc(h.at.slice(0, 16).replace('T', ' '))}</span>
     <span class="st st-${h.verdict}">${h.verdict === 'same' ? 'aynı' : 'farklı'}</span>
+    ${h.actor === 'auto' ? `<span class="via-auto" title="${esc(h.batch || '')}">otomatik · ${esc(h.method_label || h.method || '')}${h.confidence != null ? ` · %${Math.round(h.confidence * 100)}` : ''}</span>` : ''}
     <span class="grow">${esc(h.a.name)} <small>${esc(SRC[h.a.kind] || h.a.kind)}</small> ↔ ${esc(h.b.name)} <small>${esc(SRC[h.b.kind] || h.b.kind)}</small></span>
     ${h.undone_at ? '<small>geri alındı</small>' : `<button data-undo="${h.id}">Geri al</button>`}</div>`).join('')
     : '<div class="empty">Henüz karar yok.</div>';
@@ -1195,12 +1196,15 @@ function matchCard(c) {
   let acts;
   if (c.status === 'pending') acts = `<button class="ok" data-decide="same" data-pair='${pair}'>Aynı kişi</button>
     <button class="bad" data-decide="different" data-pair='${pair}'>Farklı</button>`;
-  else if (c.status === 'auto' || c.status === 'blocked') acts = c.status === 'auto' ? `<button class="bad" data-decide="different" data-pair='${pair}'>Ayır</button>` : '';
+  else if (c.status === 'auto' && !c.decision_id) acts = `<button class="bad" data-decide="different" data-pair='${pair}'>Ayır</button>`;
+  else if (c.status === 'blocked') acts = '';
   else acts = `<button data-undo="${c.decision_id}">Geri al</button>`;
+  const why = c.decided_by === 'auto' && c.auto_method_label
+    ? `<div><small class="via-auto">otomatik: ${esc(c.auto_method_label)} · %${Math.round((c.auto_confidence || 0) * 100)}</small></div>` : '';
   return `<div class="mcard">${side(c.a)}
     <div class="mid"><div class="st st-${c.status}">${ST_LABEL[c.status] || c.status}</div>
       <div>${esc(c.method_label)}</div><div class="conf"><i data-w="${Math.round(c.confidence * 100)}"></i></div>
-      <small>güven %${Math.round(c.confidence * 100)}${c.also.length ? ` · +${c.also.length} benzer öneri` : ''}</small></div>
+      <small>güven %${Math.round(c.confidence * 100)}${c.also.length ? ` · +${c.also.length} benzer öneri` : ''}</small>${why}</div>
     ${side(c.b)}<div class="acts">${acts}</div></div>`;
 }
 

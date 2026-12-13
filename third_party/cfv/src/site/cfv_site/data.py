@@ -292,7 +292,7 @@ class Store:
                 me_sig = (st.st_mtime_ns, st.st_size)
             except FileNotFoundError:
                 me_sig = None
-        key = (_db_sig(self.db_path), self.decisions.version, me_sig)
+        key = (_db_sig(self.db_path), self.decisions.signature(), me_sig)
         with self._lock:
             if self._model is None or key != self._key:
                 with closing(self.conn()) as c:
@@ -846,7 +846,10 @@ class Store:
         return {"a": side(c.a), "b": side(c.b), "method": c.method,
                 "method_label": match.METHOD_LABEL.get(c.method, c.method), "also": x["also"],
                 "confidence": c.confidence, "evidence": c.evidence, "status": x["status"],
-                "decision_id": dec["id"] if dec else None}
+                "decision_id": dec["id"] if dec else None,
+                "decided_by": (dec.get("actor") or "owner") if dec else None,
+                "auto_method_label": match.METHOD_LABEL.get(dec.get("method") or "") if dec else None,
+                "auto_confidence": dec.get("confidence") if dec else None}
 
     def matches(self, status: str = "pending") -> dict:
         m = self.model()
@@ -857,6 +860,9 @@ class Store:
             a, b = (d["a_kind"], d["a_alias"]), (d["b_kind"], d["b_alias"])
             if a in m.aliases and b in m.aliases:
                 hist.append({"id": d["id"], "at": d["at"], "verdict": d["verdict"], "undone_at": d["undone_at"],
+                             "actor": d.get("actor"), "method": d.get("method"),
+                             "method_label": match.METHOD_LABEL.get(d.get("method") or "", None),
+                             "confidence": d.get("confidence"), "batch": d.get("batch"),
                              "a": self.alias_view(m, a), "b": self.alias_view(m, b)})
         counts = defaultdict(int)
         for x in self.grouped_candidates(m):
