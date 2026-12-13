@@ -420,7 +420,13 @@ def ingest_contacts(conn, folder: Path) -> dict:
     cards = [c for p in sorted(folder.glob("*.vcf")) for c in parse_vcards(p.read_text(encoding="utf-8-sig", errors="replace"))]
     owners = Counter(n for c in cards for n in c["phones"])
     shared = {n for n, k in owners.items() if k > 1}
-    stats = {"contacts": 0, "new_persons": 0, "matched_existing": 0}
+    mail_owners = Counter(e for c in cards for e in c["emails"])
+    shared_mail = {e for e, k in mail_owners.items() if k > 1}
+    # A card that names two existing people (the number's WhatsApp person, the address's e-mail person) says they
+    # are one. Merging them here could not be undone in the UI, so record the link for matching (cfv_site.match).
+    conn.execute("CREATE TABLE IF NOT EXISTS contact_link (card TEXT NOT NULL, source_kind TEXT NOT NULL, "
+                 "alias TEXT NOT NULL, PRIMARY KEY (card, source_kind, alias))")
+    stats = {"contacts": 0, "new_persons": 0, "matched_existing": 0, "linked": 0}
 
     def owner(kind, alias):
         row = conn.execute("SELECT person_id FROM person_alias WHERE source_kind=? AND alias=?", (kind, alias)).fetchone()
@@ -433,7 +439,7 @@ def ingest_contacts(conn, folder: Path) -> dict:
             continue
         key = card["uid"] or "vcf:" + hashlib.sha1(f"{name}{phones}{card['emails']}".encode()).hexdigest()[:12]
         aliases = [("contacts", key)] + [a for n in phones for a in (("whatsapp", whatsapp_jid(n)), ("phone", n))]
-        aliases += [("email", e) for e in card["emails"]]
+        aliases += [("email", e) for e in card["emails"] if e not in shared_mail]
         found = {a: owner(*a) for a in aliases}
         existing = [p for p in found.values() if p is not None]
         stats["contacts"] += 1
@@ -449,6 +455,9 @@ def ingest_contacts(conn, folder: Path) -> dict:
             if p is None:
                 conn.execute("INSERT INTO person_alias (person_id, source_kind, alias, name) VALUES (?,?,?,?)",
                              (pid, kind, alias, name))
+            elif p != pid and kind != "contacts":
+                stats["linked"] += conn.execute("INSERT OR IGNORE INTO contact_link VALUES (?,?,?)",
+                                                (key, kind, alias)).rowcount
     return stats
 
 

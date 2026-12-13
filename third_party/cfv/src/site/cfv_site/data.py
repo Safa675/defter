@@ -690,9 +690,11 @@ class Store:
     def alias_view(self, m: Model, k: match.Key) -> dict:
         al = m.aliases[k]
         shown = k[1]
-        if k[0] in ("whatsapp", "contacts"):
+        if k[0] in ("whatsapp", "phone") or (k[0] == "contacts" and k[1].startswith("+")):
             d = match.phone_digits(k[1])
             shown = f"…{d[-4:]}" if d else k[1]
+        elif k[0] == "contacts":
+            shown = "rehber kartı"
         elif k[0] == "iphone-photos":
             shown = "yüz etiketi"
         return {"kind": k[0], "alias": k[1], "name": al.name, "shown": shown}

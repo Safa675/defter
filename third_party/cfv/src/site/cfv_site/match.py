@@ -31,6 +31,7 @@ NAME_RANK = {"contacts": 0, "iphone-photos": 1, "email": 2, "whatsapp": 3}
 
 METHOD_LABEL = {
     "contacts_phone": "rehber telefonu",
+    "contact_card": "rehber kartı",
     "name_exact": "aynı isim",
     "name_prefix": "isim kısaltması",
     "first_name": "aynı ilk isim",
@@ -98,6 +99,7 @@ class Alias:
     person_id: int
     name: str
     norm: str
+    book_only: bool = False  # yalnız rehberde: veride olayı yok, ad önerisi üretilmez
 
 
 @dataclass
@@ -111,11 +113,13 @@ class Candidate:
 
 def load_aliases(conn) -> dict[Key, Alias]:
     out = {}
+    book = {r[0] for r in conn.execute("SELECT person_id FROM person_alias WHERE source_kind = 'contacts'")}
+    book -= {r[0] for r in conn.execute("SELECT DISTINCT person_id FROM event_person")}
     for pid, sk, alias, name, disp in conn.execute(
             "SELECT pa.person_id, pa.source_kind, pa.alias, pa.name, p.display_name "
             "FROM person_alias pa JOIN person p ON p.id = pa.person_id WHERE p.is_me = 0"):
         nm = name or disp or alias
-        out[(sk, alias)] = Alias((sk, alias), pid, nm, norm_name(nm))
+        out[(sk, alias)] = Alias((sk, alias), pid, nm, norm_name(nm), pid in book)
     return out
 
 
@@ -139,7 +143,8 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
     # 1) telefon: WhatsApp JID ↔ rehber numarası (en güvenilir)
     by_phone: dict[str, list[Key]] = defaultdict(list)
     for k in aliases:
-        if k[0] in ("whatsapp", "contacts"):
+        # rehber anahtarı yalnız numaraysa numaradır ('vcf:…'/UID karttaki rakamlar numara değil)
+        if k[0] == "whatsapp" or (k[0] == "contacts" and re.fullmatch(r"\+?[\d\s()\-]+", k[1])):
             d = phone_digits(k[1])
             if d:
                 by_phone[d[-10:]].append(k)
@@ -155,6 +160,8 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
     full_names: dict[tuple[str, str], set[int]] = defaultdict(set)
     buckets: dict[str, list[tuple[Alias, str]]] = defaultdict(list)
     for al in aliases.values():
+        if al.book_only:
+            continue
         names = [al.norm]
         if al.key[0] == "email":
             names.append(email_local_name(al.key[1]))
@@ -197,12 +204,24 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
     return list(best.values())
 
 
+def card_candidates(conn, aliases: dict[Key, Alias]) -> list[Candidate]:
+    """Aynı rehber kartındaki numara/adres ayrı kişilerdeyse aynı kişi önerisi (ingest'in contact_link tablosu)."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contact_link'").fetchone():
+        return []
+    out = []
+    for card, kind, alias in conn.execute("SELECT card, source_kind, alias FROM contact_link"):
+        a, b = ("contacts", card), (kind, alias)
+        if a in aliases and b in aliases and not (kind == "email" and role_address(alias)):
+            out.append(Candidate(*_pair(a, b), "contact_card", 0.97, {"card": aliases[a].name}))
+    return out
+
+
 def read_candidates(conn, aliases: dict[Key, Alias]) -> list[Candidate]:
     """Ingest person_match tablosunu üretiyorsa onu kullan, yoksa hesapla."""
     has = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='person_match'").fetchone()
     if not has:
-        return compute_candidates(aliases)
+        return compute_candidates(aliases) + card_candidates(conn, aliases)
     out = []
     for r in conn.execute("SELECT a_kind, a_alias, b_kind, b_alias, method, confidence, evidence "
                           "FROM person_match"):
@@ -269,6 +288,10 @@ def build(aliases: dict[Key, Alias], candidates: list[Candidate], effective: dic
     for (a, b), d in effective.items():
         if d["verdict"] == "different" and a in aliases and b in aliases:
             g.block(a, b)
+    # ingest'in tek kişiye bağladığı adlar (rehber kartının numarası vb.) zaten aynı kayıttır
+    first_of: dict[int, Key] = {}
+    for k, al in aliases.items():
+        g.union(first_of.setdefault(al.person_id, k), k)
     # önce Tuna'nın 'same' kararları (eski → yeni), sonra otomatikler (güvenli → az güvenli)
     for (a, b), d in sorted(effective.items(), key=lambda kv: kv[1]["id"]):
         if d["verdict"] == "same" and a in aliases and b in aliases:
