@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cfv.search import fts_query
-from cfv_site.record_search import email_text, excerpt, match_span, search_terms, source_key
+from cfv_site.record_search import email_text, excerpt, find_row, match_span, search_terms, source_key
 
 PAGE_SIZE = 30
 THREAD_LIMIT = 50
@@ -207,8 +207,8 @@ def list_mail(conn: sqlite3.Connection, *, life_dir: Path | None, account: str =
 
 def read_mail(conn: sqlite3.Connection, event_id: int, key: str, query: str = "") -> dict | None:
     terms = search_terms(query) if query.strip() else []
-    row = conn.execute(SELECT + " WHERE e.id = ?", (event_id,)).fetchone()
-    if row is None or row["kind"] != "email" or source_key(row) != key:
+    row = find_row(conn, event_id, key, ("email",))
+    if row is None:
         return None
     item = _format_row(row, terms)
     item["source"] = row["raw_path"]

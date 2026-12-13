@@ -579,7 +579,8 @@ def test_record_search_opens_exact_indexed_source(tmp_path):
         view = record_search.read(conn, mail["id"], mail["key"], "liman", None)
         assert view["from"] == "owner@example.invalid" and view["account"] == "mail@example.invalid"
         assert "".join(view["body"]) == "Toplantı eki."
-        assert record_search.read(conn, mail["id"], task["key"], "liman", None) is None
+        # The key names the record: an ID that now belongs to another one never opens it.
+        assert record_search.read(conn, mail["id"], task["key"], "liman", None)["id"] == task["id"]
         assert record_search.find(conn, "liman", "note", "2026-11-02", "", 0)["results"] == []
         view = record_search.read(conn, task["id"], task["key"], "liman toplantisi", None)
         assert view["offset"] > 12000 and view["body"][1] == "Liman toplantısı"
@@ -591,6 +592,47 @@ def test_record_search_opens_exact_indexed_source(tmp_path):
 
     with pytest.raises(NotSynthetic):
         Store(path, Decisions(tmp_path / "d.sqlite"), require_synthetic=True).checked_conn()
+
+
+def test_links_listed_before_a_refresh_open_the_same_record(tmp_path):
+    import datetime as dt
+    from contextlib import closing
+
+    from cfv import db as cdb
+    from cfv.ingest import Batch
+    from cfv_site import mail_view, record_search
+
+    path = cdb.init_db(tmp_path / "stale.sqlite")
+
+    def refresh(*kinds):
+        # A refresh deletes each source's events and inserts them again, under new row IDs.
+        with closing(cdb.connect(path)) as conn, conn:
+            for kind in ("brain_note", "email"):
+                batch = Batch(conn, kind, tmp_path / kind, "test")
+                if kind in kinds:
+                    batch.event("fixture", kind, dt.datetime(2026, 11, 1, 10, tzinfo=dt.timezone.utc),
+                                title=f"Liman {kind}", body="Liman.")
+
+    store = Store(path, Decisions(tmp_path / "d.sqlite"))
+
+    def listed():
+        with closing(store.checked_conn()) as conn:
+            return {r["kind"]: r for r in record_search.find(conn, "liman", "all", "", "", 0)["results"]}
+
+    refresh("brain_note", "email")
+    before = listed()
+    refresh("brain_note", "email")
+    after = listed()
+    note, mail = before["brain_note"], before["email"]
+    assert after["brain_note"]["id"] != note["id"] and after["email"]["id"] != mail["id"]
+    with closing(store.checked_conn()) as conn:
+        assert record_search.read(conn, note["id"], note["key"], "", None)["id"] == after["brain_note"]["id"]
+        assert mail_view.read_mail(conn, mail["id"], mail["key"])["id"] == after["email"]["id"]
+        assert mail_view.read_mail(conn, mail["id"], note["key"]) is None  # a note is not mail
+
+    refresh("email")  # the note is gone from its source
+    with closing(store.checked_conn()) as conn:
+        assert record_search.read(conn, note["id"], note["key"], "", None) is None
 
 
 def test_mail_view_lists_accounts_filters_searches_and_reads_threads(tmp_path):

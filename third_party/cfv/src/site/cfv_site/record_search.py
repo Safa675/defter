@@ -91,10 +91,12 @@ def excerpt(text: str, hit: tuple[int, int] | None, width: int = 260) -> tuple[s
     return ("…" if start else "") + text[start:a], text[a:b], text[b:end] + ("…" if end < len(text) else "")
 
 
+def identity_key(source_kind: str, raw_path: str, external_id: str) -> str:
+    return hashlib.sha256(json.dumps((source_kind, raw_path, external_id)).encode()).hexdigest()[:24]
+
+
 def source_key(row: sqlite3.Row) -> str:
-    # CFV can reuse a numeric row ID after a refresh. Verify the source identity before opening it.
-    identity = (row["source_kind"], row["raw_path"], row["external_id"])
-    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
+    return identity_key(row["source_kind"], row["raw_path"], row["external_id"])
 
 
 def email_text(body: str | None) -> str:
@@ -234,10 +236,26 @@ def _find(conn, query, kinds, page, *, start="", end="", note_view=None, filters
     return {"results": results, "next": page + 1 if len(rows) > PAGE_SIZE else None}
 
 
+def find_row(conn: sqlite3.Connection, event_id: int, key: str, kinds: tuple[str, ...]) -> sqlite3.Row | None:
+    """The record a link names, among `kinds`. The key is its identity; the row ID is only a shortcut to it.
+
+    A refresh re-inserts records under new IDs, so a page listed before one holds IDs that are gone or reused.
+    """
+    row = conn.execute(SELECT + " WHERE e.id=?", (event_id,)).fetchone()
+    if row is not None and row["kind"] in kinds and source_key(row) == key:
+        return row
+    conn.create_function("record_key", 3, identity_key, deterministic=True)
+    return conn.execute(
+        SELECT + f" WHERE e.kind IN ({','.join('?' for _ in kinds)})"
+                 " AND record_key(s.kind, s.raw_path, e.external_id) = ?",
+        (*kinds, key),
+    ).fetchone()
+
+
 def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: int | None) -> dict | None:
     terms = search_terms(query)
-    row = conn.execute(SELECT + " WHERE e.id=?", (event_id,)).fetchone()
-    if row is None or row["kind"] not in KINDS or source_key(row) != key:
+    row = find_row(conn, event_id, key, KINDS)
+    if row is None:
         return None
     body = email_text(row["body"]) if row["kind"] == "email" else row["body"] or ""
     hit = match_span(body, terms)
