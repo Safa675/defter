@@ -30,14 +30,15 @@ from urllib.parse import parse_qs, urlsplit
 
 from cfv import db
 from cfv_site import auth as authmod
-from cfv_site import blood_pressure, connections, macros, mail_view, record_search
+from cfv_site import blood_pressure, connections, macros, mail_view, progress, record_search
 from cfv_site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "d3-force.bundle.min.js": "text/javascript", "records.js": "text/javascript",
                 "macros.js": "text/javascript", "mail.js": "text/javascript",
-                "connections.js": "text/javascript", "blood-pressure.js": "text/javascript"}
+                "connections.js": "text/javascript", "blood-pressure.js": "text/javascript",
+                "progress.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -440,6 +441,20 @@ def make_handler(app: App):
                     return self.json(blood_pressure.read(Path(vault)))
                 except (OSError, ValueError, csv.Error):
                     return self.json({"error": "Tansiyon kayıtları okunamadı."}, 503)
+            if path in ("/api/progress", "/api/progress/photo"):
+                vault = os.environ.get("BRAIN_REPO")
+                private = bool(vault) and not (s.require_synthetic or s.model().synthetic)
+                if path == "/api/progress/photo":
+                    photo = progress.read_photo(Path(vault), q.get("name", "")) if private else None
+                    if not photo:
+                        return self.json({"error": "yok"}, 404)
+                    return self.send(200, photo[0], photo[1], cache="private, max-age=3600")
+                if not private:
+                    return self.json({"checkins": [], "lifts": [], "sets": [], "estimates": []})
+                try:
+                    return self.json(progress.read(Path(vault)))
+                except (OSError, ValueError, csv.Error):
+                    return self.json({"error": "Gym ilerleme kayıtları okunamadı."}, 503)
             if path == "/api/records":
                 with closing(s.checked_conn()) as conn:
                     result = record_search.find(conn, q.get("q", ""), q.get("source", "all"),

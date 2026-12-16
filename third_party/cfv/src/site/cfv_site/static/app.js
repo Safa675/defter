@@ -1278,7 +1278,7 @@ function setTab(tab) {
     const pressureLink = location.hash === '#bp' || location.hash === '#fitness/bp';
     history.replaceState(null, '', pressureLink ? '#fitness/bp' : '#fitness');
     $('#fitness').scrollTop = 0;
-    const loaded = Promise.all([loadMacros(), loadBloodPressure()]);
+    const loaded = Promise.all([loadMacros(), loadProgress(), loadBloodPressure()]);
     if (pressureLink) loaded.then(() => {
       if (location.hash === '#fitness/bp') {
         $('#bp').focus({ preventScroll: true });

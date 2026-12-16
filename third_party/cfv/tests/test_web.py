@@ -281,7 +281,8 @@ PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static
              "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
              "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1", "/api/notes",
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
-             "/api/macros", "/static/blood-pressure.js", "/api/bp", "/api/mail", "/api/mail/1", "/api/connections",
+             "/api/macros", "/static/blood-pressure.js", "/api/bp", "/static/progress.js", "/api/progress",
+             "/api/progress/photo?name=a.jpg", "/api/mail", "/api/mail/1", "/api/connections",
              "/api/event/1", "/olmayan"]
 
 
@@ -357,6 +358,70 @@ def test_synthetic_site_keeps_blood_pressure_private(server, monkeypatch, tmp_pa
     assert response.status == 200 and json.loads(body) == bp.summarize([])
 
 
+def test_progress_api_private_ledgers_and_photos(tmp_path, monkeypatch):
+    from cfv import db
+    from cfv_site import progress
+
+    vault = tmp_path / "vault"
+    (vault / progress.FOLDER).mkdir(parents=True)
+    monkeypatch.setenv("BRAIN_REPO", str(vault))
+    monkeypatch.delenv("BRAIN_ASSETS", raising=False)
+    photos = progress.photo_dir(vault)
+    photos.mkdir(parents=True)
+    (photos / "front.jpg").write_bytes(b"\xff\xd8front")
+    (tmp_path / "assets" / "outside.jpg").write_bytes(b"outside")
+    store = Store(db.init_db(tmp_path / "test.sqlite"), Decisions(tmp_path / "decisions.sqlite"),
+                  require_synthetic=False, life_dir=tmp_path / "life")
+    with running_server(store, tmp_path) as port:
+        response, _ = login(port)
+        headers = {"Cookie": response.getheader("Set-Cookie").split(";", 1)[0]}
+        response, body = req(port, "GET", "/api/progress", headers=headers)
+        assert response.status == 200 and json.loads(body)["checkins"] == []
+
+        (vault / progress.CHECKINS).write_text(
+            "date,photo,comparable,arm_cm\n2026-12-11,front.jpg,yes,38\n", encoding="utf-8")
+        (vault / progress.ESTIMATES).write_text(
+            "from,to,change_kg,low_kg,high_kg,method\n2026-09-01,2026-12-01,1,-2,4,photo\n", encoding="utf-8")
+        response, body = req(port, "GET", "/api/progress", headers=headers)
+        result = json.loads(body)
+        assert response.status == 200 and response.getheader("Cache-Control") == "no-store"
+        assert result["checkins"][0]["photo_available"] is True and result["checkins"][0]["arm_cm"] == 38
+        assert result["estimates"][0]["resolved"] is False
+
+        response, body = req(port, "GET", "/api/progress/photo?name=front.jpg", headers=headers)
+        assert response.status == 200 and body == b"\xff\xd8front"
+        assert response.getheader("Content-Type") == "image/jpeg"
+        assert response.getheader("Cache-Control") == "private, max-age=3600"
+        assert response.getheader("X-Content-Type-Options") == "nosniff"
+        for name in ("..%2Foutside.jpg", "../outside.jpg", "missing.jpg", "front.txt"):
+            response, body = req(port, "GET", "/api/progress/photo?name=" + name, headers=headers)
+            assert response.status == 404 and b"outside" not in body
+
+        (vault / progress.ESTIMATES).write_text(
+            "from,to,change_kg,low_kg,high_kg,method\n2026-09-01,2026-12-01,private-example,0,1,photo\n",
+            encoding="utf-8")
+        response, body = req(port, "GET", "/api/progress", headers=headers)
+        assert response.status == 503 and b"private-example" not in body
+
+
+def test_synthetic_site_keeps_progress_private(server, monkeypatch, tmp_path):
+    from cfv_site import progress
+
+    ledger = tmp_path / progress.CHECKINS
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text("date,photo\n2026-12-11,front.jpg\n", encoding="utf-8")
+    photos = progress.photo_dir(tmp_path)
+    photos.mkdir(parents=True)
+    (photos / "front.jpg").write_bytes(b"front")
+    monkeypatch.setenv("BRAIN_REPO", str(tmp_path))
+    response, _ = login(server)
+    headers = {"Cookie": response.getheader("Set-Cookie").split(";", 1)[0]}
+    response, body = req(server, "GET", "/api/progress", headers=headers)
+    assert response.status == 200 and json.loads(body) == {"checkins": [], "lifts": [], "sets": [], "estimates": []}
+    response, body = req(server, "GET", "/api/progress/photo?name=front.jpg", headers=headers)
+    assert response.status == 404 and body != b"front"
+
+
 def test_login_flow(server):
     r, _ = login(server, origin="https://evil.test")
     assert r.status == 403
@@ -370,7 +435,7 @@ def test_login_flow(server):
     cookie = sc.split(";")[0]
     for p in PROTECTED[:-1]:
         if p in ("/api/person/1", "/api/event/1", "/api/thumb/1", "/api/records/1", "/api/mail/1",
-                 "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01"):
+                 "/api/progress/photo?name=a.jpg", "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01"):
             continue
         r2, _ = req(server, "GET", p, headers={"Cookie": cookie})
         assert r2.status == 200, p

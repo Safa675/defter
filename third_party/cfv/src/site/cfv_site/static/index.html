@@ -264,6 +264,7 @@
         </div>
         <div class="fitness-jumps" aria-label="Fitness bölümleri">
           <button type="button" data-fitness-jump="fitness-body">Vücut ölçümleri</button>
+          <button type="button" data-fitness-jump="progress">Gym ilerleme</button>
           <button type="button" data-fitness-jump="bp">Tansiyon</button>
         </div>
       </header>
@@ -317,6 +318,49 @@
               </table>
             </div>
           </details>
+        </div>
+      </section>
+      <section id="progress" class="fitness-section" tabindex="-1" aria-labelledby="progress-title">
+        <div class="macro-section-head">
+          <h2 id="progress-title" class="macro-days-title">Gym ilerleme</h2>
+        </div>
+        <p id="progress-status" role="status"></p>
+        <button id="progress-retry" type="button" hidden>Tekrar dene</button>
+        <div id="progress-content" hidden>
+          <section id="progress-estimates-block" class="progress-block" hidden aria-labelledby="progress-estimates-title">
+            <h3 id="progress-estimates-title">Kas değişimi tahminleri</h3>
+            <p class="muted">Bunlar ölçüm değil, tahmindir. Aralık sıfırı içeriyorsa fark ayırt edilemiyor demektir.</p>
+            <div id="progress-estimates"></div>
+          </section>
+          <section id="progress-lifts-block" class="progress-block" hidden aria-labelledby="progress-lifts-title">
+            <h3 id="progress-lifts-title">Güç</h3>
+            <p class="muted">Tahmini 1TM, Epley formülüyle günün en iyi seti üzerinden; 12 tekrardan uzun setler hesaba girmez.</p>
+            <div class="macro-table-wrap">
+              <table class="macro-table progress-table">
+                <thead><tr><th scope="col">Hareket</th><th scope="col">İlk</th><th scope="col">En iyi</th><th scope="col">Son</th><th scope="col">Değişim</th><th scope="col">Trend</th></tr></thead>
+                <tbody id="progress-lifts"></tbody>
+              </table>
+            </div>
+          </section>
+          <section id="progress-tape-block" class="progress-block" hidden aria-labelledby="progress-tape-title">
+            <h3 id="progress-tape-title">Mezura ölçüleri</h3>
+            <p id="progress-tape-summary" class="muted"></p>
+            <div class="macro-table-wrap">
+              <table class="macro-table progress-table">
+                <thead><tr><th scope="col">Gün</th><th scope="col">Kilo</th><th scope="col">Bel (göbek)</th><th scope="col">Kol</th><th scope="col">Göğüs</th><th scope="col">Uyluk</th><th scope="col">Omuz</th><th scope="col">Not</th></tr></thead>
+                <tbody id="progress-tape"></tbody>
+              </table>
+            </div>
+          </section>
+          <section id="progress-photos-block" class="progress-block" hidden aria-labelledby="progress-photos-title">
+            <h3 id="progress-photos-title">Fotoğraf karşılaştırma</h3>
+            <div class="progress-pickers">
+              <label>Önce <select id="progress-before"></select></label>
+              <label>Sonra <select id="progress-after"></select></label>
+            </div>
+            <p id="progress-photo-warning" class="progress-warning" hidden></p>
+            <div id="progress-compare" class="progress-compare"></div>
+          </section>
         </div>
       </section>
       <section id="bp" class="fitness-section" tabindex="-1" aria-labelledby="bp-title">
@@ -392,6 +436,7 @@
 <script src="/static/mail.js"></script>
 <script src="/static/macros.js"></script>
 <script src="/static/blood-pressure.js"></script>
+<script src="/static/progress.js"></script>
 <script src="/static/connections.js"></script>
 </body>
 </html>

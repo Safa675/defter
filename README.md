@@ -50,6 +50,31 @@ Europe/Istanbul. Pulse averages use only readings that include pulse.
 The authenticated `/api/bp` endpoint reads the file when the tab opens.
 A missing ledger displays an empty state.
 
+**Gym ilerleme** within Fitness tracks training progress from three optional ledgers in the same
+private vault folder, `notes/personal/fitness/`. Each is read when the tab opens, a missing file is
+simply skipped, and a malformed row makes the whole section report an error instead of guessing.
+
+```csv
+progress.csv         date,photo,comparable,arm_cm,chest_cm,thigh_cm,shoulders_cm,note
+lifts.csv            date,lift,weight_kg,reps,note
+muscle-estimates.csv from,to,change_kg,low_kg,high_kg,method,basis,note
+```
+
+- `progress.csv` has one row per check-in date. `photo` is a plain image file name (`.jpg`, `.jpeg`,
+  `.png` or `.webp`), `comparable` is `yes`, `no` or empty, and the tape measures are optional.
+  The nearest weight and waist from `body.csv` within seven days are shown beside each check-in.
+  Pick two dates to compare photos side by side; one marked `no` shows a warning.
+- `lifts.csv` holds the sets worth tracking. The panel shows each lift's first, best and latest
+  estimated one-rep max (Epley, best set of each day, sets over 12 reps excluded) with a trend line.
+- `muscle-estimates.csv` is for hand-written estimates of lean-mass change. They are always labeled
+  as estimates and keep their range, and a range that includes zero shows "Sıfırdan ayırt edilemiyor".
+  Nothing is derived from photos automatically, and no estimate is stored as a measurement.
+
+Photos stay out of the vault's git history: they are read from `gym-progress/` inside `BRAIN_ASSETS`
+(default `assets/` beside the vault, so `~/brain/assets/gym-progress/`) through the authenticated
+`/api/progress/photo?name=` endpoint, which serves only plain image names from that one folder.
+The synthetic demo serves empty ledgers and no photos.
+
 Open **Eşleşmeler** at `http://localhost:3050/#mx` to review which e-mail and WhatsApp
 identities belong to the same person. `./defter-site automatch` settles pending suggestions
 from exact evidence and prints what it would decide without writing anything; add `--apply`
