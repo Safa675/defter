@@ -460,7 +460,8 @@ def recall(path: Path, query: str, start: str | None = None, end: str | None = N
             lane = kind == NOTE_KIND
             seq = semantic[lane][1].get(event_id, keyword[lane][1].get(event_id))
             found = {"reference": row["ref"], "kind": kind, "timestamp": row["start_utc"], "title": row["title"],
-                     "path": payload.get("note_path"), "source": payload.get("source_file") or row["raw_path"]}
+                     "path": payload.get("note_path"), "source": payload.get("source_file") or row["raw_path"],
+                     **({"model": payload["model"]} if payload.get("model") else {})}
             if lane:
                 text = passages(body)[seq] if seq is not None else body
             elif kind in CHAT_KINDS and seq is not None:

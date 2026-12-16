@@ -14,14 +14,16 @@ if str(SITE_SRC) not in sys.path:
 
 from cfv_site import record_search  # noqa: E402
 
-from defter.store import note_origin, refresh  # noqa: E402
+from defter.recall import recall  # noqa: E402
+from defter.store import note_origin, read, refresh  # noqa: E402
 
 CITED = "conversations/claude-code/2026/11/20261110-1606-aaaa.md"
 
 
-def log_entry(source, evidence, name):
+def log_entry(source, evidence, name, model=None):
+    model_line = f"model: {model}\n" if model else ""
     return (f"---\ntype: note\ntitle: \"Entry from {source}\"\nkind: fact\ntopic: bilun\ndate: 2026-11-10\n"
-            f"source: {source}\nid: {name}\n---\n\n# Entry from {source}\n\n- **Evidence:** {evidence}\n")
+            f"source: {source}\n{model_line}id: {name}\n---\n\n# Entry from {source}\n\n- **Evidence:** {evidence}\n")
 
 
 class DistilledNotesTest(unittest.TestCase):
@@ -41,11 +43,14 @@ class DistilledNotesTest(unittest.TestCase):
             "manual": f"copied from auto-distill ({CITED}) by hand",
         }
         for number, (source, evidence) in enumerate(entries.items()):
-            (log / f"2026-11-10-entry-{number}.md").write_text(log_entry(source, evidence, f"id{number}"), encoding="utf-8")
+            model = "claude-opus-5-5" if source == "brain-distill" else None
+            (log / f"2026-11-10-entry-{number}.md").write_text(
+                log_entry(source, evidence, f"id{number}", model=model), encoding="utf-8")
 
         chat = root / CITED
         chat.parent.mkdir(parents=True)
         chat.write_text('---\ntype: "conversation"\nharness: "claude-code"\nsession_id: "aaaa"\n'
+                        'model: "claude-opus-5-5"\n'
                         'title: "Bilun planning"\nstarted: "2026-11-10T13:06:00+00:00"\n---\nWe planned the pilot.\n')
         # An older export at the same path under legacy/: it must not be taken for the cited conversation.
         older = root / "legacy" / CITED
@@ -96,6 +101,18 @@ class DistilledNotesTest(unittest.TestCase):
         self.assertEqual((linked["total"], [n["title"] for n in linked["items"]]), (1, ["Entry from brain-distill"]))
         self.assertEqual(record_search.distilled_from(self.conn, older["archive_path"])["total"], 0)
         self.assertNotEqual(older_id, chat_id)
+
+    def test_responder_model_is_stored_and_returned_by_recall_and_read(self):
+        notes = self.payloads("brain_note")
+        chats = self.payloads("brain_conversation")
+        self.assertEqual(notes["Entry from brain-distill"][1].get("model"), "claude-opus-5-5")
+        self.assertNotIn("model", notes["Entry from manual"][1])
+        self.assertEqual(chats["Bilun planning"][1].get("model"), "claude-opus-5-5")
+        self.assertEqual(read(self.db, "note:id0")["model"], "claude-opus-5-5")
+        self.assertEqual(read(self.db, "session:archive:claude-code:aaaa")["model"], "claude-opus-5-5")
+        hits = recall(self.db, "Bilun planning", conversations=4)["evidence"]
+        chat_hit = next(h for h in hits if h["reference"] == "session:archive:claude-code:aaaa")
+        self.assertEqual(chat_hit["model"], "claude-opus-5-5")
 
 
 if __name__ == "__main__":

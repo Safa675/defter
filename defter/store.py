@@ -95,7 +95,8 @@ def ingest_archive(conn, folder: Path, source_name: str):
             title=redact(meta["title"])[0], body=redact(body)[0],
             tz_offset_min=int(when.utcoffset().total_seconds() / 60),
             payload={"brain_ref": f"session:{source_name}:{identity}", "source_file": str(path.resolve()),
-                     "archive_path": archive_path(folder, path)},
+                     "archive_path": archive_path(folder, path),
+                     **({"model": meta["model"]} if meta.get("model") else {})},
         )
 
 
@@ -166,7 +167,8 @@ def ingest_legacy(conn, folder: Path, source_name: str = "legacy"):
             body=redact(body)[0], time_quality=quality, day=day,
             payload={"brain_ref": f"session:{source_name}:{quote(rel, safe='/')}", "date_basis": basis,
                      "harness": meta.get("transcript_import.harness") or meta.get("source_tool") or "unknown",
-                     "source_file": str(path.resolve()), "archive_path": archive_path(folder, path)},
+                     "source_file": str(path.resolve()), "archive_path": archive_path(folder, path),
+                     **({"model": meta["model"]} if meta.get("model") else {})},
         )
 
 
@@ -261,6 +263,7 @@ def ingest_notes(conn, vault: Path):
         note_kind = yaml_scalar(meta["kind"]).strip().lower() if meta.get("kind") else None
         topic = yaml_scalar(meta["topic"]).strip().lower() if meta.get("topic") else None
         note_source = yaml_scalar(meta["source"]).strip().lower() if meta.get("source") else None
+        note_model = yaml_scalar(meta["model"]).strip() if meta.get("model") else None
         is_milestone = yaml_scalar(meta.get("milestone", "")).strip().lower() in ("true", "1", "yes")
         origin = note_origin(note_source)
         cited = DISTILL_CITATION.search(body) if origin == "distilled" else None
@@ -270,6 +273,7 @@ def ingest_notes(conn, vault: Path):
             **({"note_kind": note_kind} if note_kind else {}),
             **({"topic": topic} if topic else {}),
             **({"note_source": note_source, "note_origin": origin} if note_source else {}),
+            **({"model": note_model} if note_model else {}),
             **({"source_conversation": cited[1]} if cited else {}),
             **({"milestone": True} if is_milestone else {}),
             **({"committed_utc": changes.utc(committed)} if committed else {}),
@@ -579,6 +583,7 @@ def lookup(path: Path, topic: str, start: str | None = None, end: str | None = N
                 "reference": ref, "kind": row["kind"], "timestamp": row["start_utc"],
                 "title": row["title"], "excerpt": (row["body"] or "")[:EXCERPT_LIMIT],
                 "source": payload.get("source_file") or row["raw_path"], "supports": refs,
+                **({"model": payload["model"]} if payload.get("model") else {}),
             }
             if len(results) >= 48:
                 break
@@ -593,6 +598,7 @@ class ReadResult(TypedDict):
     timestamp: str
     path: str | None
     source: str | None
+    model: str | None
     supports: list[str]
     text: str
     offset: int
@@ -621,5 +627,6 @@ def read(path: Path, reference: str, offset: int = 0, limit: int = 20000) -> Rea
     payload, body = json.loads(row["payload"] or "{}"), row["body"] or ""
     return {"reference": row["ref"], "kind": row["kind"], "title": row["title"], "timestamp": row["start_utc"],
             "path": payload.get("note_path"), "source": payload.get("source_file") or row["raw_path"],
+            "model": payload.get("model"),
             "supports": payload.get("evidence_refs", []), "text": body[offset:offset + limit], "offset": offset,
             "total_chars": len(body), "has_more": offset + limit < len(body)}
