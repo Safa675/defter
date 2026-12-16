@@ -197,7 +197,7 @@ def redact_entry(e: dict, redact) -> int:
 
 
 def log_path(e: dict) -> Path:
-    return Path("notes") / "log" / e["date"][:4] / f"{e['date']}-{e['topic']}-{slugify(e['title'])}-{entry_id(e)[:6]}.md"
+    return Path("distillations") / e["date"][:4] / f"{e['date']}-{e['topic']}-{slugify(e['title'])}-{entry_id(e)[:6]}.md"
 
 
 def render_log(e: dict) -> str:
@@ -225,16 +225,16 @@ def pending_files(root: Path):
 
 def existing_ids(root: Path) -> set:
     ids = set()
-    base = root / "notes" / "log"
-    if base.is_dir():
-        for p in base.rglob("*.md"):
-            try:
-                head = p.read_text(encoding="utf-8")[:600]
-            except OSError:
-                continue
-            m = re.search(r"^id:\s*([0-9a-f]{10})\s*$", head, re.M)
-            if m:
-                ids.add(m.group(1))
+    for base in (root / "distillations", root / "notes" / "log"):
+        if base.is_dir():
+            for p in base.rglob("*.md"):
+                try:
+                    head = p.read_text(encoding="utf-8")[:600]
+                except OSError:
+                    continue
+                m = re.search(r"^id:\s*([0-9a-f]{10})\s*$", head, re.M)
+                if m:
+                    ids.add(m.group(1))
     return ids
 
 
@@ -279,7 +279,7 @@ def cmd_add(a, root: Path) -> int:
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as ex:
             print(f"brain add: could not seal the entry: {ex}", file=sys.stderr)
             return 1
-        print(f"brain add: sealed {path.name} (id {eid}) for the laptop; it is filed into notes/log/ when the laptop next "
+        print(f"brain add: sealed {path.name} (id {eid}) for the laptop; it is filed into distillations/ when the laptop next "
               "collects (hourly while it is on)")
         if n:
             print(f"brain add: WARNING {n} secret-shaped string(s) were redacted. Never put credentials in the brain.",
@@ -301,7 +301,7 @@ def cmd_add(a, root: Path) -> int:
     path = inbox / f"{stamp}-{e['host']}-{slugify(e['source'], 20)}-{eid[:6]}.md"
     with open(path, "x", encoding="utf-8") as f:
         f.write(render_inbox(e))
-    print(f"brain add: wrote {path.relative_to(root)} (id {eid}); filed into notes/log/ by the next Defter refresh on the VPS (04:15 or 14:30)")
+    print(f"brain add: wrote {path.relative_to(root)} (id {eid}); filed into distillations/ by the next Defter refresh on the VPS (04:15 or 14:30)")
     if n:
         print(f"brain add: WARNING {n} secret-shaped string(s) were redacted. Never put credentials in the brain.",
               file=sys.stderr)
@@ -384,7 +384,7 @@ def cmd_consolidate(a, root: Path) -> int:
     if a.dry_run or not (a.commit or a.push) or (wrote + dup == 0):
         return 0
     ident = git_identity_args(root, "brain-consolidator")
-    git(root, "add", "-A", "inbox", "notes/log")
+    git(root, "add", "-A", "inbox", "distillations")
     if git(root, "diff", "--cached", "--quiet", check=False).returncode != 0:
         git(root, *ident, "commit", "-q", "-m", f"consolidate: {wrote} entries ({dup} duplicates)")
         print("committed")
@@ -413,11 +413,11 @@ def human_age(h: float) -> str:
 
 def adapter_targets(root: Path):
     home = Path.home()
-    src = root / "core" / "adapters"
-    return [("claude-code", home / ".claude" / "CLAUDE.md", src / "AGENTS.md"),   # reads CLAUDE.md, not AGENTS.md
-            ("codex", home / ".codex" / "AGENTS.md", src / "AGENTS.md"),
-            ("gemini-cli", home / ".gemini" / "GEMINI.md", src / "GEMINI.md"),
-            ("antigravity", home / ".gemini" / "config" / "GEMINI.md", src / "GEMINI.md")]
+    digest = root / "core" / "digest.md"
+    return [("claude-code", home / ".claude" / "CLAUDE.md", digest),
+            ("codex", home / ".codex" / "AGENTS.md", digest),
+            ("gemini-cli", home / ".gemini" / "GEMINI.md", digest),
+            ("antigravity", home / ".gemini" / "config" / "GEMINI.md", digest)]
 
 
 def adapter_state(target: Path, source: Path) -> str:
@@ -676,7 +676,7 @@ def doctor_checks(root: Path):
     states = [(n, adapter_state(t, s)) for n, t, s in adapter_targets(root) if s.exists() and t.parent.is_dir()]
     miss = [n for n, st in states if st != "ok"]
     miss += [f"{harness} {server} mcp" for server, harness, st in mcp_states(False) if st == "missing"]
-    if laptop and (root / "core" / "adapters").is_dir():
+    if laptop and (root / "core" / "digest.md").is_file():
         fix = "brain adapters --install" + (" --force" if any(st == "foreign" for _, st in states) else "")
         add("adapters", WARN if miss else OK, ("not wired: " + ", ".join(miss)) if miss else "wired",
             fix if miss else "")
@@ -863,7 +863,7 @@ def cmd_selftest(a, root: Path) -> int:
         check(main(["consolidate", "--repo", str(t), "--dry-run"]) == 0, "--repo after the subcommand parses")
         check(main(["--repo", str(t), "inbox"]) == 0, "--repo before the subcommand parses")
         r = cmd_consolidate(ns(dry_run=False, commit=False, push=False, remote="origin"), t)
-        logs = sorted((t / "notes" / "log").rglob("*.md"))
+        logs = sorted((t / "distillations").rglob("*.md"))
         check(r == 0 and len(logs) == 2, "two entries consolidated")
         check(len(pending_files(t)) == 1, "invalid entry stays in inbox")
         check("Gate Aliyun plan" in logs[0].read_text() + logs[1].read_text(), "log has the title")
@@ -872,7 +872,7 @@ def cmd_selftest(a, root: Path) -> int:
         check(any("2026-10-13-bilun-gate-aliyun-plan-on-a-quota-probe-" in p.name for p in logs), "slugged file name")
         # idempotent + dedupe across a fresh inbox file
         cmd_consolidate(ns(dry_run=False, commit=False, push=False, remote="origin"), t)
-        check(len(list((t / "notes" / "log").rglob("*.md"))) == 2, "re-run is a no-op")
+        check(len(list((t / "distillations").rglob("*.md"))) == 2, "re-run is a no-op")
         check(cmd_add(ns(**base), t) == 0, "re-add of consolidated entry is a no-op")
         check(len(pending_files(t)) == 1, "nothing new pending after re-add")
         check(slugify("Çok önemli İş şüphesi") == "cok-onemli-is-suphesi", "turkish fold")
@@ -885,7 +885,7 @@ def cmd_selftest(a, root: Path) -> int:
         os.environ["HOME"] = str(Path(td) / "home")
         try:
             check(adapter_targets(t)[0][0] == "claude-code", "claude-code is an adapter target")
-            src = t / "core" / "adapters" / "AGENTS.md"
+            src = t / "core" / "digest.md"
             src.parent.mkdir(parents=True, exist_ok=True)
             src.write_text("digest\n", encoding="utf-8")
             cc = Path(td) / "home" / ".claude" / "CLAUDE.md"
@@ -955,6 +955,17 @@ def cmd_asset(a, root: Path) -> int:
     return assets_module().run(a, root, lambda s: redact(s)[0])
 
 
+def rollup_module():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import brain_rollup
+    return brain_rollup
+
+
+def cmd_rollup(a, root: Path) -> int:
+    redact = load_redactor(root)
+    return rollup_module().cmd_rollup(a, root, redact, git, tool_path(root, "compile", "compile_core.py"))
+
+
 # ---------------------------------------------------------------- main
 
 def main(argv=None) -> int:
@@ -979,7 +990,7 @@ def main(argv=None) -> int:
 
     sub.add_parser("inbox", parents=[common], help="list pending, invalid and consolidated entries")
 
-    p = sub.add_parser("consolidate", parents=[common], help="inbox/ -> notes/log/")
+    p = sub.add_parser("consolidate", parents=[common], help="inbox/ -> distillations/")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--commit", action="store_true")
     p.add_argument("--push", action="store_true", help="commit, then pull --rebase and push to --remote")
@@ -999,12 +1010,13 @@ def main(argv=None) -> int:
     sub.add_parser("vps-cache", parents=[common], help="refresh the cached VPS nightly status that doctor reads")
     sub.add_parser("selftest", parents=[common], help="run built-in tests")
     assets_module().add_parser(sub, common)
+    rollup_module().add_parser(sub, common)
 
     a = ap.parse_args(argv)
     root = Path(getattr(a, "repo", None) or repo_root())
     fn = {"add": cmd_add, "inbox": cmd_inbox, "consolidate": cmd_consolidate, "doctor": cmd_doctor,
           "skills": cmd_skills, "adapters": cmd_adapters, "vps-cache": cmd_vps_cache, "selftest": cmd_selftest,
-          "asset": cmd_asset}[a.cmd]
+          "asset": cmd_asset, "rollup": cmd_rollup}[a.cmd]
     try:
         return fn(a, root)
     except AssertionError as ex:

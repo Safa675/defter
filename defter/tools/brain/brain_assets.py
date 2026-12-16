@@ -108,11 +108,18 @@ def extract_text(path: Path) -> str:
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()[:EXCERPT_CHARS]
 
 
+def cards_dir(root: Path) -> Path:
+    """Asset cards live in files/ at the repo root (falling back to legacy notes/files/ if only that exists)."""
+    if (root / "files").is_dir() or not (root / "notes" / "files").is_dir():
+        return root / "files"
+    return root / "notes" / "files"
+
+
 def find_card(root: Path, ident: str):
     """The card whose hash starts with ident (at least 8 characters)."""
     if len(ident) < 8 or not re.fullmatch(r"[0-9a-f]+", ident):
         return None
-    for card in sorted((root / "notes" / "files").glob("*.md")):
+    for card in sorted(cards_dir(root).glob("*.md")):
         if card.stem.rsplit("-", 1)[-1] in (ident[:12], ident) or card_field(card, "sha256").startswith(ident):
             return card
     return None
@@ -161,7 +168,7 @@ def cmd_add(a, root: Path, redact) -> int:
     if excerpt:
         lines += ["", f"## Text excerpt (machine-extracted, first {EXCERPT_CHARS} characters at most)", "",
                   redact(excerpt)]
-    cards = root / "notes" / "files"
+    cards = cards_dir(root)
     cards.mkdir(parents=True, exist_ok=True)
     card = cards / f"{slug(title)}-{sha[:12]}.md"
     card.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -183,7 +190,7 @@ def cmd_get(a, root: Path) -> int:
 
 
 def cmd_list(a, root: Path) -> int:
-    cards = sorted((root / "notes" / "files").glob("*.md"))
+    cards = sorted(cards_dir(root).glob("*.md"))
     for card in cards:
         print(f"{card_field(card, 'sha256')[:12]}  {card_field(card, 'media'):9} {card_field(card, 'title')}")
     print(f"{len(cards)} assets")
@@ -193,7 +200,7 @@ def cmd_list(a, root: Path) -> int:
 def cmd_verify(a, root: Path) -> int:
     """Every card has a file on this machine, and every file still hashes to the hash in its card."""
     bad = 0
-    cards = sorted((root / "notes" / "files").glob("*.md"))
+    cards = sorted(cards_dir(root).glob("*.md"))
     for card in cards:
         sha = card_field(card, "sha256")
         path = card_path(card)
@@ -280,7 +287,7 @@ def selftest(root_tmp: Path) -> int:
         assert cmd_add(ns, root_tmp, identity) == 0, "asset add"
         ok += 1
         sha = sha256_file(src)
-        cards = list((root_tmp / "notes" / "files").glob("*.md"))
+        cards = list((root_tmp / "files").glob("*.md"))
         assert len(cards) == 1, "one card"
         path = card_path(cards[0])
         assert path == store_dir() / "safa" / "2026-01-01-test-foto.jpg", "file is stored by topic and name"
@@ -299,14 +306,14 @@ def selftest(root_tmp: Path) -> int:
         other.write_bytes(b"another photo with the same title")
         ns2 = argparse.Namespace(**{**vars(ns), "file": str(other)})
         assert cmd_add(ns2, root_tmp, identity) == 0, "add a second file with the same title"
-        second = [c for c in (root_tmp / "notes" / "files").glob("*.md") if c != cards[0]]
+        second = [c for c in (root_tmp / "files").glob("*.md") if c != cards[0]]
         assert len(second) == 1 and card_path(second[0]) != path and card_path(second[0]).is_file(), "same name, other file"
         ok += 1
         legacy = b"a card from the old layout"
         lsha = hashlib.sha256(legacy).hexdigest()
         hash_path(lsha, "pdf").parent.mkdir(parents=True)
         hash_path(lsha, "pdf").write_bytes(legacy)
-        (root_tmp / "notes" / "files" / f"old-{lsha[:12]}.md").write_text(
+        (root_tmp / "files" / f"old-{lsha[:12]}.md").write_text(
             f"---\ntype: asset\ntitle: \"Old\"\nsha256: {lsha}\nextension: pdf\n---\n", encoding="utf-8")
         ns.id = lsha[:12]
         assert cmd_get(ns, root_tmp) == 0 and cmd_verify(ns, root_tmp) == 0, "a card without path: still resolves"

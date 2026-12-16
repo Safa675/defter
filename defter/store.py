@@ -186,11 +186,14 @@ def split_note(text: str) -> tuple[dict, str]:
 
 
 def git_dates(vault: Path) -> dict[str, dt.datetime]:
-    """Last commit time of each file under notes/, keyed by vault-relative path; empty outside a git checkout."""
+    """Last commit time of each file under notes/, distillations/, files/, keyed by vault-relative path."""
+    dirs = [d for d in ("notes", "distillations", "files") if (vault / d).is_dir()]
+    if not dirs:
+        return {}
     try:
         log = subprocess.run(
             ["git", "-c", "core.quotePath=false", "-C", str(vault), "log", "--relative", "--format=%x00%cI",
-             "--name-only", "--", "notes"], capture_output=True, text=True, check=True, timeout=120).stdout
+             "--name-only", "--", *dirs], capture_output=True, text=True, check=True, timeout=120).stdout
     except (OSError, subprocess.SubprocessError):
         return {}
     dates, current = {}, None
@@ -239,19 +242,31 @@ def note_origin(note_source: str | None) -> str | None:
     return "manual" if note_source == "manual" else "agent"
 
 
+def iter_vault_markdown(vault: Path):
+    """Yield (path, note_path) for curated notes/, top-level distillations/, and top-level files/."""
+    roots = (
+        (vault / "notes", ""),
+        (vault / "distillations", "distillations/"),
+        (vault / "files", "files/"),
+    )
+    for base, prefix in roots:
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.md")):
+            yield path, prefix + path.relative_to(base).with_suffix("").as_posix()
+
+
 def ingest_notes(conn, vault: Path):
-    """Index every Markdown note: dated log entries by their id, curated pages by their path."""
+    """Index every Markdown note: dated distillations/log entries by their id, curated pages & file cards by path."""
     batch = source(conn, "brain-notes", vault, "brain-notes@1")
     redact = module()["load_redactor"](vault)
-    root = vault / "notes"
     commits = git_dates(vault)
-    for path in sorted(root.rglob("*.md")):
+    for path, rel in iter_vault_markdown(vault):
         meta, body = split_note(path.read_text(encoding="utf-8"))
         if not body.strip():
             continue
         committed = commits.get(path.relative_to(vault).as_posix())
         day, basis = note_day(meta, path, committed)
-        rel = path.relative_to(root).with_suffix("").as_posix()
         if meta.get("id") and basis == "date":
             # Dated maintenance-log entry: its id is the stable reference other notes cite.
             external_id, ref = meta["id"], f"note:{meta['id']}"
@@ -615,13 +630,19 @@ def read(path: Path, reference: str, offset: int = 0, limit: int = 20000) -> Rea
     refs = [wanted]
     if wanted.startswith("note:"):
         refs.append("note:" + quote(unquote(wanted[5:]), safe="/"))
-    note_path = wanted.removeprefix("note:").removeprefix("notes/").removesuffix(".md")
+    note_path = unquote(wanted.removeprefix("note:").removeprefix("notes/").removesuffix(".md"))
+    alt_paths = [note_path]
+    if note_path.startswith("log/"):
+        alt_paths.append("distillations/" + note_path[4:])
+    elif note_path.startswith("distillations/"):
+        alt_paths.append("log/" + note_path[14:])
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         query = ("SELECT r.ref, e.kind, e.title, e.start_utc, e.body, e.payload, s.raw_path FROM brain_reference r "
                  "JOIN event e ON e.id=r.event_id JOIN source s ON s.id=e.source_id WHERE e.kind != 'dream' AND ")
         row = conn.execute(query + "r.ref IN (?, ?)", (refs[0], refs[-1])).fetchone() or conn.execute(
-            query + "e.kind='brain_note' AND json_extract(e.payload, '$.note_path')=?", (unquote(note_path),)).fetchone()
+            query + "e.kind='brain_note' AND json_extract(e.payload, '$.note_path') IN (?, ?)",
+            (alt_paths[0], alt_paths[-1])).fetchone()
     if row is None:
         raise ValueError(f"No record for {reference!r}. Use a reference from recall, lookup or delta.")
     payload, body = json.loads(row["payload"] or "{}"), row["body"] or ""

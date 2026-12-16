@@ -39,7 +39,7 @@ NOTE_FILTERS = {
 }
 FACETS = ("origin", "kind", "topic")
 LINKED_NOTES = 5
-IS_LOG = "COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'log/%'"
+IS_LOG = "(COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'distillations/%' OR COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'log/%')"
 IS_FILE = "COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'files/%'"
 
 

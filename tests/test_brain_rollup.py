@@ -1,0 +1,110 @@
+"""Tests for brain_rollup and the 3-tier vault layout (notes/, distillations/, files/)."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+from contextlib import closing
+from pathlib import Path
+
+from defter import store
+from defter.site import record_search
+from defter.timeline import db as cdb
+from defter.tools.brain import brain_rollup
+
+
+def _write_distillation(root: Path, eid: str, date: str, topic: str, title: str, result: str, kind: str = "fact"):
+    p = root / "distillations" / date[:4] / f"{date}-{topic}-{eid}.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(
+        f"---\ntype: note\ntitle: \"{title}\"\nkind: {kind}\ntopic: {topic}\ndate: {date}\n"
+        f"source: brain-distill\nid: {eid}\n---\n\n# {title}\n\n"
+        f"- **Date:** {date} · **Topic:** {topic} · **Kind:** {kind}\n"
+        f"- **Context:** test\n- **Decision/Result:** {result}\n- **Evidence:** none\n- **Next action:** none\n",
+        encoding="utf-8",
+    )
+    return p
+
+
+def test_collect_filters_meals_and_watermark(tmp_path):
+    _write_distillation(tmp_path, "aaaaaaaaaa", "2026-12-10", "dating", "Old date", "Old result")
+    _write_distillation(tmp_path, "bbbbbbbbbb", "2026-12-17", "dating", "New date", "Went well")
+    _write_distillation(tmp_path, "cccccccccc", "2026-12-17", "fitness", "Dec 17 meal 1: 2 whey", "120 kcal")
+    _write_distillation(tmp_path, "dddddddddd", "2026-12-17", "fitness", "110 kg incline PR", "Video verified")
+
+    got = brain_rollup.collect_new_entries(tmp_path, since="2026-12-16", seen_ids={"aaaaaaaaaa"})
+    assert list(got.keys()) == ["dating", "fitness"]
+    assert [e["id"] for e in got["dating"]] == ["bbbbbbbbbb"]
+    assert [e["id"] for e in got["fitness"]] == ["dddddddddd"]
+
+
+def test_rollup_apply_inserts_before_next_action_and_patches_core(tmp_path):
+    note = tmp_path / "notes" / "personal" / "dating.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("# Dating\n\nExisting history.\n\n## Next action\nKeep going.\n", encoding="utf-8")
+
+    core = tmp_path / "core" / "src" / "60-personal.md"
+    core.parent.mkdir(parents=True)
+    core.write_text("## Personal life\n\n- **Dating.** Old dating status.\n- **Home.** Same room.\n", encoding="utf-8")
+
+    _write_distillation(tmp_path, "1111111111", "2026-12-20", "dating", "4th date", "Kissed on 4th date", "event")
+    wm = tmp_path / "wm.json"
+
+    def fake_ai(prompt, model):
+        assert "4th date" in prompt
+        return {
+            "bullets": ["**2026-12-20:** Kissed on 4th date."],
+            "core_line": "Updated dating status as of 2026-12-20.",
+        }
+
+    ns = argparse.Namespace(since="", domain="", apply=True, commit=False, seed=False,
+                            model="test", state=str(wm))
+    rc = brain_rollup.cmd_rollup(ns, tmp_path, lambda s: (s, 0), lambda *a, **k: None,
+                                 tmp_path / "no-compile.py", ai_fn=fake_ai)
+    assert rc == 0
+
+    note_txt = note.read_text(encoding="utf-8")
+    assert "Existing history." in note_txt
+    assert "## Rollup (" in note_txt
+    assert note_txt.index("## Rollup (") < note_txt.index("## Next action")
+    assert "- **2026-12-20:** Kissed on 4th date." in note_txt
+
+    core_txt = core.read_text(encoding="utf-8")
+    assert "- **Dating.** Updated dating status as of 2026-12-20." in core_txt
+    assert "- **Home.** Same room." in core_txt
+
+    # Re-running is a no-op because watermark recorded the id
+    wm_data = json.loads(wm.read_text(encoding="utf-8"))
+    assert "1111111111" in wm_data["seen_ids"]
+    assert brain_rollup.collect_new_entries(tmp_path, since=wm_data["last_date"],
+                                            seen_ids=set(wm_data["seen_ids"])) == {}
+
+
+def test_store_ingests_three_tier_layout(tmp_path):
+    import sqlite3
+
+    (tmp_path / "notes" / "personal").mkdir(parents=True)
+    (tmp_path / "notes" / "personal" / "dating.md").write_text("# Dating\n\nCurated page.\n", encoding="utf-8")
+    _write_distillation(tmp_path, "2222222222", "2026-12-16", "dating", "Distilled atom", "Atomic result")
+    (tmp_path / "files").mkdir(parents=True)
+    (tmp_path / "files" / "cv-1234567890ab.md").write_text(
+        "---\ntype: asset\ntitle: \"CV PDF\"\nsha256: 1234567890ab\n---\n\n# CV PDF\n\nOriginal file.\n",
+        encoding="utf-8",
+    )
+
+    db_path = tmp_path / "cfv.sqlite"
+    store.refresh(db_path, tmp_path)
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.row_factory = sqlite3.Row
+        active = record_search.find_notes(conn, "", "brain", "active", 0)["results"]
+        log = record_search.find_notes(conn, "", "brain", "log", 0)["results"]
+        files = record_search.find_notes(conn, "", "brain", "files", 0)["results"]
+        assert [r["title"] for r in active] == ["Dating"]
+        assert [r["title"] for r in log] == ["Distilled atom"]
+        assert [r["title"] for r in files] == ["CV PDF"]
+    # read() resolves top-level distillations/ AND legacy log/ prefix transparently
+    rec = store.read(db_path, "note:2222222222")
+    assert rec["title"] == "Distilled atom"
+    assert rec["path"].startswith("distillations/")
+    rec_by_path = store.read(db_path, rec["path"].replace("distillations/", "log/", 1))
+    assert rec_by_path["title"] == "Distilled atom"
