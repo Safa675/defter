@@ -637,6 +637,7 @@ def main(argv=None):
     sub.add_parser("set-password")
     am = sub.add_parser("automatch", help="bekleyen eşleşmeleri kesin kanıtla karara bağla (varsayılan: deneme)")
     am.add_argument("--apply", action="store_true", help="kararları decisions.sqlite'a yaz")
+    am.add_argument("--ai", action="store_true", help="kalan belirsiz eşleşmeleri mesaj bağlamıyla yapay zekâya çözdür")
     am.add_argument("--undo", metavar="BATCH", help="bir otomatik çalışmanın kararlarını geri al")
     am.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
@@ -644,7 +645,7 @@ def main(argv=None):
         sys.exit(authmod.set_password_cli())
     if a.cmd == "automatch":
         from defter.site import automatch
-        sys.exit(automatch.cli(a.apply, a.undo, a.json))
+        sys.exit(automatch.cli(a.apply, a.undo, a.json, use_ai=a.ai))
 
     serve(a.host, a.port)
 

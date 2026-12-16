@@ -187,3 +187,55 @@ def test_old_decisions_file_is_read_only_until_written(tmp_path):
           confidence=0.95, batch="auto-x")
     rows = d.all()
     assert rows[0]["actor"] is None and rows[1]["actor"] == "auto" and rows[1]["batch"] == "auto-x"
+
+
+def test_ai_matcher_settles_ambiguous_pairs_caches_unsure_and_is_reversible(world, tmp_path, monkeypatch):
+    import sys
+
+    store, k = world
+    # First settle deterministic pairs; ece (untouched) and selin (manually undone) remain pending.
+    automatch.run(store, "auto-det")
+    assert status(store, k["ece_mail"], k["ece_chat"]) == "pending"
+    assert status(store, k["selin_mail"], k["selin_chat"]) == "pending"
+
+    calls = tmp_path / "calls.txt"
+    fake = tmp_path / "fake_ai.py"
+    fake.write_text(
+        "import json, re, sys\n"
+        "prompt = sys.stdin.read()\n"
+        f"open({str(calls)!r}, 'a').write('1\\n')\n"
+        "decs = []\n"
+        r"for m in re.finditer(r'\[(\d+)\] candidate_rule=.*?(?=\n\[\d+\]|\Z)', prompt, re.S):" + "\n"
+        "    idx, blk = int(m.group(1)), m.group(0)\n"
+        "    if 'ece' in blk.lower():\n"
+        "        decs.append({'id': idx, 'verdict': 'same', 'confidence': 0.91, 'reason': 'same project context'})\n"
+        "    else:\n"
+        "        decs.append({'id': idx, 'verdict': 'unsure', 'confidence': 0.4, 'reason': 'too little context'})\n"
+        "print(json.dumps({'decisions': decs}))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DEFTER_AI_MATCH_CMD", f"{sys.executable} {fake}")
+
+    applied = automatch.run(store, "auto-ai-1", use_ai=True)
+    # selin was manually undone so AI must never touch it; ece gets settled as 'same'
+    assert len(applied) == 1 and applied[0].method == "ai_context" and applied[0].verdict == "same"
+    assert status(store, k["ece_mail"], k["ece_chat"]) == "auto"
+    assert status(store, k["selin_mail"], k["selin_chat"]) == "pending"
+    row = next(r for r in store.decisions.all() if r["batch"] == "auto-ai-1")
+    assert row["actor"] == "auto" and row["method"] == "ai_context" and "same project context" in (row["note"] or "")
+
+    # Undo cleanly reverses the AI batch and prevents AI from re-applying it
+    assert store.decisions.undo_batch("auto-ai-1") == 1
+    assert status(store, k["ece_mail"], k["ece_chat"]) == "pending"
+    assert automatch.resolve_ai(store) == []
+
+    # Separate clean pair with 'unsure' verdict gets cached so a second run makes zero AI calls
+    life2 = Life(tmp_path / "cfv2.sqlite")
+    life2.person("email", "mert@example.invalid", "Mert Kaya", "merhaba")
+    life2.person("whatsapp", "905000009999@s.whatsapp.net", "Mert", "selam")
+    s2 = Store(life2.close(), Decisions(tmp_path / "d2.sqlite"), require_synthetic=False, life_dir=tmp_path / "life2")
+    calls.unlink()
+    assert automatch.run(s2, "auto-ai-unsure-1", use_ai=True) == []
+    assert len(calls.read_text().splitlines()) == 1
+    assert automatch.run(s2, "auto-ai-unsure-2", use_ai=True) == []
+    assert len(calls.read_text().splitlines()) == 1

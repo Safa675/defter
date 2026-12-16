@@ -41,6 +41,7 @@ METHOD_LABEL = {
     "role_address": "ortak/otomatik adres",
     "surname_conflict": "farklı soyad",
     "other_number": "başka WhatsApp numarası",
+    "ai_context": "yapay zekâ (bağlam)",
 }
 
 # Kişiye değil kuruma/servise ait gönderici adresleri: adın görünen kısmı tek tek kişileri taşır
