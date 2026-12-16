@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import TypedDict
 from urllib.parse import quote, unquote
 
-from cfv import db, search
-from cfv.ingest import Batch, drop_other_snapshots
-from cfv.sources import calendar_ics
+from defter.timeline import db, search
+from defter.timeline.ingest import Batch, drop_other_snapshots
+from defter.timeline.sources import calendar_ics
 
 from . import changes, recall
 from .life import ingest_life

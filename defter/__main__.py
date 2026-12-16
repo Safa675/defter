@@ -71,7 +71,7 @@ def logged(tool: str, arguments: dict, call, db: Path | None = None):
 def serve(db: Path, google_photos_profile: Path | None = None):
     os.environ["CFV_DB"] = str(db.absolute())  # not resolved: memory unlock swaps a symlink
     os.environ["CFV_DATA"] = str(db.resolve().parent.parent)
-    from cfv import mcp_server as timeline_tools
+    from defter.timeline import mcp_server as timeline_tools
     from mcp.server.mcpserver import MCPServer
     from mcp.types import ToolAnnotations
 

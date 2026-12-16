@@ -16,14 +16,11 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 
-SITE_SRC = Path(__file__).resolve().parents[1] / "third_party" / "cfv" / "src" / "site"
-if str(SITE_SRC) not in sys.path:
-    sys.path.insert(0, str(SITE_SRC))
 
-from cfv_site import auth as authmod  # noqa: E402
-from cfv_site.data import Store  # noqa: E402
-from cfv_site.decisions import Decisions  # noqa: E402
-from cfv_site.server import App, make_handler, wa_sync_token  # noqa: E402
+from defter.site import auth as authmod  # noqa: E402
+from defter.site.data import Store  # noqa: E402
+from defter.site.decisions import Decisions  # noqa: E402
+from defter.site.server import App, make_handler, wa_sync_token  # noqa: E402
 
 from defter.store import refresh  # noqa: E402
 from defter.whatsapp_web import (  # noqa: E402

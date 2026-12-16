@@ -9,8 +9,8 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from cfv.ingest import Batch, drop_other_snapshots
-from cfv.timeutil import DEFAULT_TZ
+from defter.timeline.ingest import Batch, drop_other_snapshots
+from defter.timeline.timeutil import DEFAULT_TZ
 
 
 def save_takeout(folder: Path, notes: list[dict]) -> None:

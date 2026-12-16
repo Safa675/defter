@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 import numpy as np
-from cfv.db import fold_tr
+from defter.timeline.db import fold_tr
 
 NOTE_KIND = "brain_note"
 CHAT_KINDS = ("brain_conversation", "brain_session")

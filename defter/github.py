@@ -22,8 +22,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
-from cfv.ingest import Batch, drop_other_snapshots
-from cfv.timeutil import DEFAULT_TZ
+from defter.timeline.ingest import Batch, drop_other_snapshots
+from defter.timeline.timeutil import DEFAULT_TZ
 
 IMPORTER = "defter.github@1"
 SOURCE_KIND = "github"

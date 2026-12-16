@@ -1,19 +1,22 @@
 [project]
 name = "defter"
 version = "0.2.0"
-description = "CFV timeline and curated memory for agents"
+description = "Personal timeline, web UI, and curated memory for agents"
 requires-python = ">=3.12"
-dependencies = ["cfv", "mcp>=2.3,<3", "numpy>=2"]
+dependencies = [
+    "icalendar>=7.3.0",
+    "markdown-it-py>=4.2,<5",
+    "mcp>=2.3,<3",
+    "numpy>=2",
+    "recurring-ical-events>=3.8.2",
+]
 
 [tool.uv]
 package = false
-
-[tool.uv.sources]
-cfv = { path = "third_party/cfv", editable = true }
 
 [dependency-groups]
 dev = ["pytest>=8"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests", "third_party/cfv/tests"]
+testpaths = ["tests"]

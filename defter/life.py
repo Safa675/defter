@@ -28,10 +28,10 @@ from email import message_from_bytes, policy
 from email.utils import getaddresses, parsedate_to_datetime
 from pathlib import Path
 
-from cfv.ingest import Batch, drop_other_snapshots
-from cfv.sources import calendar_ics, gmail
-from cfv.sources.contacts import e164, whatsapp_jid
-from cfv.timeutil import DEFAULT_TZ
+from defter.timeline.ingest import Batch, drop_other_snapshots
+from defter.timeline.sources import calendar_ics, gmail
+from defter.timeline.sources.contacts import e164, whatsapp_jid
+from defter.timeline.timeutil import DEFAULT_TZ
 
 from . import github as github_source
 from .keep import ingest_keep, save_takeout

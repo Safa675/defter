@@ -4,12 +4,10 @@ import sqlite3
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "third_party" / "cfv" / "src" / "site"))
-
-from cfv import db
-from cfv_site import match
-from cfv_site.data import Store
-from cfv_site.decisions import Decisions, ordered
+from defter.timeline import db
+from defter.site import match
+from defter.site.data import Store
+from defter.site.decisions import Decisions, ordered
 from defter import life
 
 MAIL = ("email", "mavi.k@example.invalid")

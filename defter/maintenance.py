@@ -3,7 +3,7 @@ import runpy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = ROOT / "third_party/second-brain/tools"
+TOOLS = Path(__file__).resolve().parent / "tools"
 
 
 def module():

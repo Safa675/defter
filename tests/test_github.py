@@ -6,7 +6,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from cfv import db
+from defter.timeline import db
 from defter import github
 
 

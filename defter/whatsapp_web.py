@@ -9,7 +9,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from cfv.sources.contacts import e164
+from defter.timeline.sources.contacts import e164
 
 WEB_SYNC_FILENAME = "web-sync.jsonl"
 STATE_FILENAME = "web-sync-state.json"

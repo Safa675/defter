@@ -8,11 +8,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-SITE_SRC = Path(__file__).resolve().parents[1] / "third_party/cfv/src/site"
-if str(SITE_SRC) not in sys.path:
-    sys.path.insert(0, str(SITE_SRC))
 
-from cfv_site import record_search  # noqa: E402
+from defter.site import record_search  # noqa: E402
 
 from defter.recall import recall  # noqa: E402
 from defter.store import note_origin, read, refresh  # noqa: E402

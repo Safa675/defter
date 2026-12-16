@@ -1,6 +1,6 @@
-# Defter (working title)
+# Defter
 
-Defter combines [CFV](https://github.com/tunapro1234/central-finite-vault)'s event timeline (built by [@tunapro1234](https://github.com/tunapro1234), vendored and adapted under `third_party/cfv/`) with the second brain's conversation capture and memory maintenance. An existing agent queries both through a local, read-only MCP server.
+Defter is a single-repo personal timeline, local web UI, and curated memory engine for AI agents. Started from ideas and the SQLite timeline layout of [@tunapro1234](https://github.com/tunapro1234)'s [central-finite-vault](https://github.com/tunapro1234/central-finite-vault) — shoutout to my dawg tunapro. An existing agent queries everything through a local, read-only MCP server.
 
 The current integration imports calendar exports, Codex traces and redacted conversation archives. It indexes decisions filed through the maintenance inbox and follows their evidence references. Curated notes without log frontmatter, such as indexes, timelines and topic pages, are indexed by their vault path and cited as `note:<path>`; their date comes from a `date` or `updated` field, otherwise from the file's last git commit when the vault is a git checkout, otherwise from its modification time. The bundled demo uses synthetic data.
 
@@ -214,15 +214,14 @@ uv run python -m defter delta --since 2026-11-13 --db data/private/processed/cfv
 uv run python -m defter read topics/harbour --db data/private/processed/cfv.sqlite
 ```
 
-The distillation and context compiler tools are imported under `third_party/second-brain/tools/`. The distiller writes through the bundled maintenance CLI into the vault selected by `BRAIN_REPO`. Its archive and state paths use `BRAIN_ARCHIVE` and `BRAIN_DISTILL_STATE`, with defaults under this repo's ignored `data/` directory. Running it requires a configured model backend. Scheduled jobs and model calls are operator actions.
+The distillation, extraction, brain CLI, and context compiler tools live under `defter/tools/`. The distiller writes through the bundled maintenance CLI into the vault selected by `BRAIN_REPO` (default `~/brain/repo`). Its archive and state paths use `BRAIN_ARCHIVE` and `BRAIN_DISTILL_STATE`. Running it requires a configured model backend. Scheduled jobs and model calls are operator actions.
 
 ## Verify
 
 ```sh
-uv run python -m unittest discover -s tests -v
-uv run pytest -q third_party/cfv/tests
-uv run python third_party/second-brain/tools/brain/brain.py selftest
-uv run python third_party/second-brain/tools/extract/brain_extract.py --selftest
+uv run pytest -q
+uv run python defter/tools/brain/brain.py selftest
+uv run python defter/tools/extract/brain_extract.py --selftest
 ```
 
 ## Project docs

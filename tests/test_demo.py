@@ -24,7 +24,7 @@ class DemoTest(unittest.TestCase):
             vault.mkdir()
             script = """
 import runpy
-writer = runpy.run_path('third_party/second-brain/tools/distill/brain_distill.py')
+writer = runpy.run_path('defter/tools/distill/brain_distill.py')
 entry = dict(kind='decision', topic='demo', title='Use Monday reviews',
              context='A schedule was changed.', result='Reviews use Mondays.',
              evidence='session:codex:demo-review-update', next='')
