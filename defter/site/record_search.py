@@ -40,6 +40,7 @@ NOTE_FILTERS = {
 FACETS = ("origin", "kind", "topic")
 LINKED_NOTES = 5
 IS_LOG = "COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'log/%'"
+IS_FILE = "COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'files/%'"
 
 
 def search_terms(query: str) -> list[str]:
@@ -141,7 +142,7 @@ def find(conn: sqlite3.Connection, query: str, source: str, start: str, end: str
 def find_notes(conn: sqlite3.Connection, query: str, source: str, view: str, page: int,
                filters: dict[str, str] | None = None) -> dict:
     """List notes in one view. The log view also takes NOTE_FILTERS and, on its first page, returns facet counts."""
-    if view not in ("active", "archive", "log"):
+    if view not in ("active", "files", "archive", "log"):
         raise ValueError("note view")
     filters = {name: value for name, value in (filters or {}).items() if value not in ("", "all")}
     for name, value in filters.items():
@@ -171,7 +172,9 @@ def _where(kinds, terms, note_view, filters, start="", end=""):
         args.append(fts_query(" ".join(terms)))
     is_archived = "COALESCE(json_extract(e.payload, '$.archived'), 0) = 1"
     if note_view == "active":
-        where.extend([f"NOT ({IS_LOG})", f"NOT ({is_archived})"])
+        where.extend([f"NOT ({IS_LOG})", f"NOT ({IS_FILE})", f"NOT ({is_archived})"])
+    elif note_view == "files":
+        where.extend(["e.kind='brain_note'", IS_FILE])
     elif note_view == "archive":
         where.extend(["e.kind='keep_note'", is_archived])
     elif note_view == "log":

@@ -308,7 +308,7 @@ function setupRecordView(tab, prefix) {
   form.addEventListener('change', event => {
     if (browsingNotes && event.target.name === 'view') {
       const mode = form.elements.view.value;
-      form.elements.source.value = mode === 'archive' ? 'keep' : mode === 'log' ? 'brain' : 'all';
+      form.elements.source.value = mode === 'archive' ? 'keep' : (mode === 'log' || mode === 'files') ? 'brain' : 'all';
       form.requestSubmit();
     } else if (event.target.name === 'source' && (browsingNotes || form.elements.q.value.trim())) {
       if (browsingNotes) form.elements.view.value = 'active';

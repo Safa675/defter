@@ -1038,3 +1038,27 @@ def test_note_log_filters_facets_and_conversation_links(tmp_path):
         for query in ({"view": "active", "origin": "distilled"}, {"view": "log", "kind": "nope"}):
             response, _ = req(port, "GET", "/api/notes?" + urlencode(query), headers=headers)
             assert response.status == 400
+
+
+def test_notes_files_view_separates_asset_cards_from_active_notes(tmp_path):
+    from contextlib import closing
+    import datetime as dt
+    from defter.timeline import db as cdb
+    from defter.timeline.ingest import Batch
+    from defter.site import record_search
+
+    path = cdb.init_db(tmp_path / "files_view.sqlite")
+    with closing(cdb.connect(path)) as conn, conn:
+        notes = Batch(conn, "brain-notes", tmp_path / "vault", "test")
+        notes.event("path:personal/dating", "brain_note", dt.datetime(2026, 10, 19, tzinfo=dt.timezone.utc),
+                    title="Dating & Relationships", body="Curated personal page.",
+                    payload={"brain_ref": "note:personal/dating", "note_path": "personal/dating"})
+        notes.event("path:files/cv-pdf", "brain_note", dt.datetime(2026, 12, 16, tzinfo=dt.timezone.utc),
+                    title="Safa CV PDF", body="Asset card.",
+                    payload={"brain_ref": "note:files/cv-pdf", "note_path": "files/cv-pdf"})
+    store = Store(path, Decisions(tmp_path / "d.sqlite"))
+    with closing(store.checked_conn()) as conn:
+        active = record_search.find_notes(conn, "", "brain", "active", 0)["results"]
+        files = record_search.find_notes(conn, "", "brain", "files", 0)["results"]
+        assert [r["title"] for r in active] == ["Dating & Relationships"]
+        assert [r["title"] for r in files] == ["Safa CV PDF"]
