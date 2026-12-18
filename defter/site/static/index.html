@@ -276,7 +276,10 @@
           <section class="fitness-card fitness-day" aria-labelledby="fitness-day-title">
             <div class="fitness-panel-head">
               <h2 id="fitness-day-title"></h2>
-              <button type="button" id="fitness-today" hidden>Bugüne dön</button>
+              <div class="fitness-day-actions">
+                <button type="button" id="fitness-range-clear" hidden>Aralığı temizle</button>
+                <button type="button" id="fitness-today" hidden>Bugüne dön</button>
+              </div>
             </div>
             <div id="fitness-day-detail" aria-live="polite"></div>
           </section>
@@ -295,10 +298,12 @@
               <span class="fitness-over">Hedef üstü</span><span class="fitness-high">Koruma üstü</span>
               <span class="fitness-protein-key">Protein hedefi</span>
             </div>
+            <p class="fitness-range-hint">Günlerin üzerine basılı tutup sürükleyerek (veya Shift+tık ile) ortalama görebilirsin.</p>
           </section>
         </div>
         <details class="fitness-trends" id="fitness-trends" hidden>
           <summary>Ayın beslenme grafikleri</summary>
+          <div id="macro-chart-range-bar" class="macro-chart-range-bar" hidden></div>
           <div id="macro-charts" class="macro-charts"></div>
         </details>
       </div>

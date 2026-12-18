@@ -213,7 +213,8 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   gap: 10px 18px; margin-bottom: 20px; }
 .fitness-heading p { margin: 5px 0 0; }
 .fitness-jumps, .fitness-month-controls { display: flex; gap: 6px; }
-.fitness-jumps button, #fitness-today { font-size: 12px; padding: 6px 9px; background: var(--bg2); }
+.fitness-jumps button, #fitness-today, #fitness-range-clear { font-size: 12px; padding: 6px 9px; background: var(--bg2); }
+.fitness-day-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .fitness-overview { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
   align-items: start; gap: 16px; }
 .fitness-card { min-width: 0; border: 1px solid var(--line); background: var(--bg2);
@@ -237,6 +238,7 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .fitness-month-controls button { background: var(--bg2); min-width: 32px; padding: 0 6px; font-size: 21px; }
 .fitness-month-controls button:disabled { opacity: .38; cursor: default; }
 .fitness-weekdays, .fitness-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.fitness-calendar { user-select: none; -webkit-user-select: none; touch-action: pan-y; }
 .fitness-weekdays { margin: 10px 0 5px; color: var(--muted); font-size: 11px; text-align: center; }
 .fitness-cell { position: relative; min-width: 0; min-height: 49px; padding: 4px 2px;
   display: grid; align-content: center; gap: 1px; background: var(--bg); border-color: transparent;
@@ -250,6 +252,40 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .fitness-cell.has-record { background: var(--cell-bg, var(--bg3)); }
 .fitness-cell:hover, .fitness-cell[aria-current="date"] { border-color: var(--line2); }
 .fitness-cell[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.fitness-cell.in-range { border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
+.fitness-cell.in-range:not(.has-record) { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); color: var(--text); }
+.fitness-cell.in-range.has-record { background-image: linear-gradient(color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 14%, transparent)); }
+.fitness-cell.range-start, .fitness-cell.range-end { border-color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--accent); }
+.fitness-range-hint { margin: 7px 0 0; color: var(--muted); font-size: 11.5px; }
+.fitness-range-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fitness-range-stat { min-width: 0; padding: 9px 11px; border-radius: 8px; background: var(--bg);
+  border: 1px solid var(--line); }
+.fitness-range-stat span { display: block; color: var(--muted); font-size: 11.5px; }
+.fitness-range-stat strong { display: block; margin-top: 2px; font-size: 14.5px; font-weight: 630;
+  font-variant-numeric: tabular-nums; }
+.fitness-range-stat strong.range-ok { color: var(--ok); }
+.fitness-range-stat strong.range-over { color: var(--calendar); }
+.fitness-range-meta { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.fitness-range-days { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.fitness-range-days > summary { cursor: pointer; font-size: 12.5px; color: var(--accent); padding: 2px 0; }
+.fitness-range-table-wrap { margin-top: 8px; max-height: 260px; overflow: auto; }
+.fitness-range-table th, .fitness-range-table td { padding: 6px 8px; font-size: 12px; border-top: 1px solid var(--line); }
+.fitness-range-table thead th { position: sticky; top: 0; border-top: 0; }
+.fitness-range-table tbody tr[data-pick-date] { cursor: pointer; }
+.fitness-range-table tbody tr[data-pick-date]:hover { background: var(--hover); }
+.fitness-range-table .range-row-open td:first-child,
+.fitness-range-table .range-row-open th { font-style: italic; }
+.macro-chart-range-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px;
+  margin-bottom: 10px; padding: 9px 13px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: var(--selected); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.macro-chart-range-bar button { font-size: 11.5px; padding: 3px 8px; background: var(--bg2); }
+.macro-chart-range-bar b { font-weight: 640; }
+.macro-chart svg[data-chart-key] { cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+.macro-select-band { fill: var(--accent); opacity: .16; pointer-events: none; }
+.macro-select-edge { stroke: var(--accent); stroke-width: 1.5; opacity: .7; pointer-events: none; }
 .fitness-protein-dot, .fitness-protein-key::before { width: 5px; height: 5px; border-radius: 100%; background: var(--ok); }
 .fitness-protein-dot { position: absolute; top: 5px; right: 4px; }
 .fitness-legend { display: flex; flex-wrap: wrap; column-gap: 9px; row-gap: 4px;
