@@ -7,6 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from unittest import mock
+
+import defter.recall
 from defter.recall import CHAT_WORDS, QUESTION_WORDS, chat_passages, copy_vectors, embed, export_vectors, recall
 from defter.store import ROOT, read, refresh
 
@@ -231,6 +234,16 @@ class ChatRecallTest(unittest.TestCase):
         self.assertEqual(texts, ["# Canteen Lunch menus rotate every Monday.",
                                  "Canteen chat\n# Title User: What is for lunch? Assistant: Soup."])
         self.assertEqual(embed(self.db, fake_embedder(), model="fake")["remaining"], 0)
+
+    def test_default_embedder_timeout_covers_a_whole_batch_of_slow_passages(self):
+        seen = []
+        def spy(url, model, timeout=120):
+            seen.append(timeout)
+            return fake_embedder()
+        with mock.patch.object(defter.recall, "http_embedder", spy):
+            embed(self.db, model="fake", batch=16)
+        self.assertEqual(seen, [defter.recall.EMBED_SECONDS_PER_PASSAGE * 16])
+        self.assertGreater(seen[0], 16 * 10)  # 10 s a passage is what the VPS CPU needed
 
     def test_vectors_copied_from_another_database_need_no_new_embedding(self):
         other = self.temporary / "laptop.sqlite"

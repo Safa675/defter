@@ -29,6 +29,7 @@ CHAT_KINDS = ("brain_conversation", "brain_session")
 KEYWORD_KINDS = ("calendar",)  # matched by keywords alone, after the conversations
 PASSAGE_WORDS, PASSAGE_STEP = 220, 110
 CHAT_WORDS, QUESTION_WORDS = 400, 30
+EMBED_SECONDS_PER_PASSAGE = 20.0  # CPU Ollama took 7-10 s a passage on 2026-12-19; a flat 120 s failed every 16-passage batch
 RRF_K = 60
 CANDIDATES = 30
 CHAT_POOL = 300  # keyword-matched pieces read to find the best CANDIDATES conversations
@@ -186,7 +187,7 @@ def embed(path: Path, embedder: Embedder | None = None, model: str | None = None
     batch; drop vectors no passage uses. With `limit`, stop after that many and report how many remain."""
     url, default_model = settings()
     model = model or default_model
-    embedder = embedder or http_embedder(url, model)
+    embedder = embedder or http_embedder(url, model, timeout=EMBED_SECONDS_PER_PASSAGE * batch)
     with open(path.with_suffix(".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with closing(sqlite3.connect(path, timeout=30.0)) as conn:
