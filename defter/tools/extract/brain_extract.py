@@ -545,27 +545,42 @@ def parse_codex(path):
     return None if skip else s
 
 
-def iter_opencode(db):
-    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    c.execute("PRAGMA query_only=1")
-    tables = {row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    if not {"session", "message", "part"} <= tables:
-        c.close()
-        print("  ! opencode: unsupported database schema; skipping this source", file=sys.stderr)
-        return
+def _opencode_model(model):
+    """OpenCode stores the model as JSON ({"providerID", "id"}) or a plain string."""
+    if not isinstance(model, str) or not model:
+        return None
+    try:
+        mj = json.loads(model) if model.lstrip().startswith("{") else None
+    except Exception:
+        mj = None
+    return f"{mj.get('providerID', '')}/{mj.get('id', '')}".strip("/") if isinstance(mj, dict) else model
+
+
+def _opencode_assistant_turn(parts):
+    """Text and tool calls of one assistant message, from its parts in order."""
+    texts, tools = [], []
+    for data in parts:
+        try:
+            j = json.loads(data)
+        except Exception:
+            continue
+        if j.get("type") == "text" and not j.get("synthetic") and (j.get("text") or "").strip():
+            texts.append(j["text"].strip())
+        elif j.get("type") == "tool":
+            st = j.get("state") if isinstance(j.get("state"), dict) else {}
+            tools.append(tool_summary(j.get("tool") or j.get("name"), st.get("input")))
+    return texts, tools
+
+
+def _iter_opencode_v1(c, db):
+    """OpenCode before the v2 store: tables session, message, part."""
     for sid, title, directory, model, tc, tu in c.execute(
         "select id, title, directory, model, time_created, time_updated from session "
         "where parent_id is null order by time_created"
     ):
         s = Session("opencode", sid)
         s.title, s.cwd, s.source = title, directory, f"{db}#{sid}"
-        s.model = None
-        if isinstance(model, str) and model:
-            try:
-                mj = json.loads(model) if model.lstrip().startswith("{") else None
-            except Exception:
-                mj = None
-            s.model = (f"{mj.get('providerID', '')}/{mj.get('id', '')}".strip("/") if isinstance(mj, dict) else model)
+        s.model = _opencode_model(model)
         s.touch(parse_ts(tc))
         s.touch(parse_ts(tu))
         roles = {}
@@ -580,20 +595,10 @@ def iter_opencode(db):
         for mid, pt, data in c.execute(
             "select message_id, time_created, data from part where session_id=? order by time_created, id", (sid,)
         ):
-            by_msg.setdefault(mid, []).append((pt, data))
+            by_msg.setdefault(mid, []).append(data)
         for mid, (role, mt) in sorted(roles.items(), key=lambda kv: kv[1][1]):
             ts = parse_ts(mt)
-            texts, tools = [], []
-            for pt, data in by_msg.get(mid, []):
-                try:
-                    j = json.loads(data)
-                except Exception:
-                    continue
-                if j.get("type") == "text" and not j.get("synthetic") and (j.get("text") or "").strip():
-                    texts.append(j["text"].strip())
-                elif j.get("type") == "tool":
-                    st = j.get("state") if isinstance(j.get("state"), dict) else {}
-                    tools.append(tool_summary(j.get("tool"), st.get("input")))
+            texts, tools = _opencode_assistant_turn(by_msg.get(mid, []))
             if role == "user":
                 text = clean_user("\n".join(texts))
                 if text:
@@ -601,6 +606,62 @@ def iter_opencode(db):
             elif role == "assistant" and (texts or tools):
                 s.turns.append(Turn("assistant", ts, "\n\n".join(texts), tools))
         yield s
+
+
+def _iter_opencode_v2(c, db):
+    """OpenCode v2 store: session_v2, session_message (typed, user text inline), session_part.
+
+    Only user and assistant messages become turns; system notices, idle markers, model and
+    location switches, and synthetic shell output are left out like v1's synthetic parts.
+    """
+    for sid, title, directory, model, tc, tu in c.execute(
+        "select id, title, directory, model, time_created, time_updated from session_v2 "
+        "where parent_id is null order by time_created"
+    ):
+        s = Session("opencode", sid)
+        s.title, s.cwd, s.source = title, directory, f"{db}#{sid}"
+        s.model = _opencode_model(model)
+        s.touch(parse_ts(tc))
+        s.touch(parse_ts(tu))
+        by_msg = {}
+        for mid, data in c.execute(
+            "select message_id, data from session_part where session_id=? order by time_created, ordinal",
+            (sid,),
+        ):
+            by_msg.setdefault(mid, []).append(data)
+        for mid, kind, mt, data in c.execute(
+            "select id, type, time_created, data from session_message "
+            "where session_id=? and type in ('user', 'assistant') order by seq, time_created, id",
+            (sid,),
+        ):
+            ts = parse_ts(mt)
+            if kind == "user":
+                try:
+                    j = json.loads(data)
+                except Exception:
+                    continue
+                meta = j.get("metadata") if isinstance(j.get("metadata"), dict) else {}
+                text = clean_user(j.get("text") or meta.get("displayText") or "")
+                if text:
+                    s.turns.append(Turn("user", ts, text))
+            else:
+                texts, tools = _opencode_assistant_turn(by_msg.get(mid, []))
+                if texts or tools:
+                    s.turns.append(Turn("assistant", ts, "\n\n".join(texts), tools))
+        yield s
+
+
+def iter_opencode(db):
+    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    c.execute("PRAGMA query_only=1")
+    tables = {row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if {"session_v2", "session_message", "session_part"} <= tables:
+        yield from _iter_opencode_v2(c, db)
+    if {"session", "message", "part"} <= tables:
+        yield from _iter_opencode_v1(c, db)
+    elif not {"session_v2", "session_message", "session_part"} <= tables:
+        print("  ! opencode: unsupported database schema; skipping this source", file=sys.stderr)
+    c.close()
 
 
 R_AGY_REQUEST = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
