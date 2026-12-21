@@ -30,15 +30,15 @@ from urllib.parse import parse_qs, urlsplit
 
 from defter.timeline import db
 from defter.site import auth as authmod
-from defter.site import blood_pressure, connections, macros, mail_view, progress, record_search
+from defter.site import blood_pressure, connections, health, macros, mail_view, progress, protocol, record_search
 from defter.site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "d3-force.bundle.min.js": "text/javascript", "records.js": "text/javascript",
-                "macros.js": "text/javascript", "mail.js": "text/javascript",
+                "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
                 "connections.js": "text/javascript", "blood-pressure.js": "text/javascript",
-                "progress.js": "text/javascript"}
+                "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -455,6 +455,32 @@ def make_handler(app: App):
                     return self.json(progress.read(Path(vault)))
                 except (OSError, ValueError, csv.Error):
                     return self.json({"error": "Gym ilerleme kayıtları okunamadı."}, 503)
+            if path in ("/api/health", "/api/health/file"):
+                vault = os.environ.get("BRAIN_REPO")
+                private = bool(vault) and not (s.require_synthetic or s.model().synthetic)
+                if path == "/api/health/file":
+                    doc = health.read_file(Path(vault), q.get("name", "")) if private else None
+                    if not doc:
+                        return self.json({"error": "yok"}, 404)
+                    return self.send(200, doc[0], doc[1], cache="private, max-age=3600")
+                if not private:
+                    return self.json({
+                        "draws": [], "panels": [], "flagged_latest": [],
+                        "updated": "", "spermiograms": [], "imaging": [],
+                        "vaccines": [], "watch_items": [], "cycle_lab_checklist": [],
+                    })
+                try:
+                    return self.json(health.read(Path(vault)))
+                except (OSError, ValueError, csv.Error):
+                    return self.json({"error": "Health records could not be read."}, 503)
+            if path == "/api/protocol":
+                vault = os.environ.get("BRAIN_REPO")
+                if not vault or s.require_synthetic or s.model().synthetic:
+                    return self.json(protocol.empty())
+                try:
+                    return self.json(protocol.read(Path(vault)))
+                except (OSError, ValueError):
+                    return self.json({"error": "Protocol records could not be read."}, 503)
             if path == "/api/records":
                 with closing(s.checked_conn()) as conn:
                     result = record_search.find(conn, q.get("q", ""), q.get("source", "all"),
@@ -465,6 +491,13 @@ def make_handler(app: App):
                     result = record_search.find_notes(
                         conn, q.get("q", ""), q.get("source", "all"), q.get("view", "active"), int(q.get("page", 0)),
                         {name: q.get(name, "") for name in record_search.NOTE_FILTERS},
+                    )
+                return self.json(result)
+            if path == "/api/conversations":
+                with closing(s.checked_conn()) as conn:
+                    result = record_search.find_conversations(
+                        conn, q.get("q", ""), q.get("harness", "all"), q.get("distilled", "all"),
+                        q.get("from", ""), q.get("to", ""), int(q.get("page", 0)),
                     )
                 return self.json(result)
             m = re.fullmatch(r"/api/records/(\d+)", path)

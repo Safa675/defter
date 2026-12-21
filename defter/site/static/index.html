@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -9,64 +9,64 @@
 </head>
 <body>
 <header class="mob-bar">
-  <button id="menu-toggle" class="ghost mob-menu" type="button" aria-label="Menüyü aç" aria-controls="sidebar" aria-expanded="false">
+  <button id="menu-toggle" class="ghost mob-menu" type="button" data-i18n-aria="nav.menu_open" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
   </button>
   <span class="mob-brand">Defter</span>
-  <span id="mob-title" class="mob-title">Arama</span>
+  <span id="mob-title" class="mob-title">Search</span>
 </header>
 <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
-<aside id="sidebar" class="sidebar" aria-label="Gezinme">
+<aside id="sidebar" class="sidebar" aria-label="Navigation">
   <div class="side-head">
     <div class="brand-row">
-      <div class="brand">Defter <span id="synth" class="tag" hidden>örnek veri</span></div>
-      <button id="menu-close" class="ghost mob-close" type="button" aria-label="Menüyü kapat">×</button>
+      <div class="brand">Defter <span id="synth" class="tag" data-i18n="nav.synth" hidden>sample data</span></div>
+      <button id="menu-close" class="ghost mob-close" type="button" data-i18n-aria="nav.menu_close" aria-label="Close menu">×</button>
     </div>
   </div>
 
-  <nav class="tabs" aria-label="Sekmeler">
+  <nav class="tabs" aria-label="Sections">
     <button data-tab="records" class="on" aria-current="page">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.5 13.5L17 17"/></svg>
-        Arama
+        <span data-i18n="nav.records">Search</span>
       </span>
     </button>
     <button data-tab="notes">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 5h6m-6 4h6"/></svg>
-        Notlar
+        <span data-i18n="nav.notes">Brain</span>
       </span>
     </button>
     <button data-tab="tl">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h16M6 6v8M11 4v12M15 7v6"/></svg>
-        Zaman çizgisi
+        <span data-i18n="nav.tl">Timeline</span>
       </span>
     </button>
     <button data-tab="mail">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M3.5 6l6.5 4.8L16.5 6"/></svg>
-        E-posta
+        <span data-i18n="nav.mail">Mail</span>
       </span>
     </button>
     <button data-tab="fitness">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h4l2.5-5 3 10 2.5-5H18"/></svg>
-        Fitness
+        <span data-i18n="nav.fitness">Fitness</span>
       </span>
     </button>
     <button data-tab="connections">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="10" r="2.2"/><circle cx="15" cy="5.5" r="2.2"/><circle cx="15" cy="14.5" r="2.2"/><path d="M7 9l6-2.7M7 11l6 2.7"/></svg>
-        Bağlantılar
+        <span data-i18n="nav.connections">Connections</span>
       </span>
       <span id="conn-badge" class="nav-pill" hidden></span>
     </button>
     <button data-tab="mx">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7.5" r="2.5"/><circle cx="13.5" cy="8.5" r="2"/><path d="M2.8 15.5c.7-2.2 2.3-3.2 4.2-3.2s3.5 1 4.2 3.2M12 15.5c.4-1.5 1.4-2.3 2.8-2.3 1 0 1.8.4 2.4 1.3"/></svg>
-        Eşleşmeler
+        <span data-i18n="nav.mx">Matches</span>
       </span>
       <span id="badge" class="badge" hidden></span>
     </button>
@@ -74,18 +74,22 @@
 
   <div class="side-filters">
     <div class="search">
-      <input id="q" type="search" placeholder="Kişi ara / 2024-07" autocomplete="off" aria-label="Kişi veya tarih ara">
+      <input id="q" type="search" data-i18n-placeholder="nav.search_placeholder" data-i18n-aria="nav.search_aria" placeholder="Search person / 2024-07" autocomplete="off" aria-label="Search person or date">
       <div id="sr" class="dropdown" hidden></div>
     </div>
-    <div class="side-label">Türler</div>
-    <div id="filters" class="filters" aria-label="Türler"></div>
+    <div class="side-label" data-i18n="nav.types">Types</div>
+    <div id="filters" class="filters" data-i18n-aria="nav.types" aria-label="Types"></div>
   </div>
 
   <div class="side-foot">
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" data-set-lang="en" class="on" aria-pressed="true">EN</button>
+      <button type="button" data-set-lang="tr" aria-pressed="false">TR</button>
+    </div>
     <form method="post" action="/logout" class="logout">
-      <button class="ghost side-logout" title="Çıkış">
+      <button class="ghost side-logout" data-i18n-title="nav.logout" title="Sign out">
         <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5H4.5a1.5 1.5 0 0 0-1.5 1.5v10a1.5 1.5 0 0 0 1.5 1.5H8M13 13.5L16.5 10 13 6.5M16 10H7.5"/></svg>
-        Çıkış
+        <span data-i18n="nav.logout">Sign out</span>
       </button>
     </form>
   </div>
@@ -97,31 +101,31 @@
     <div id="tip" class="tip" hidden></div>
     <div id="span" class="span-label"></div>
     <div id="pinned-bar" class="pinned-bar" hidden></div>
-    <div class="hint">tekerlek: yakınlaş · sürükle: kaydır · tıkla: ayrıntı · çift tık: o döneme in</div>
+    <div class="hint" data-i18n="tl.hint">scroll: zoom · drag: pan · click: details · double-click: zoom to period</div>
   </section>
 
   <section id="records" class="view records-view" aria-labelledby="records-title">
     <header class="records-toolbar">
-      <h1 id="records-title" class="page-title">Defter’de ara</h1>
+      <h1 id="records-title" class="page-title" data-i18n="records.title">Search Defter</h1>
       <form id="record-form" role="search">
         <div class="record-query-row">
-          <input name="q" type="search" aria-label="Kayıtlarda ara" placeholder="Konu, kişi veya kelime"
+          <input name="q" type="search" data-i18n-aria="records.title" data-i18n-placeholder="records.placeholder" aria-label="Search Defter" placeholder="Topic, person, or keyword"
                  required maxlength="200" autocomplete="off">
-          <button type="submit">Ara</button>
+          <button type="submit" data-i18n="records.search_btn">Search</button>
         </div>
         <div class="record-filter-row">
-          <fieldset class="record-filters" aria-label="Kaynak">
-            <label><input name="source" type="radio" value="all" checked><span>Tümü</span></label>
-            <label><input name="source" type="radio" value="note"><span>Notlar</span></label>
-            <label><input name="source" type="radio" value="chat"><span>AI sohbetleri</span></label>
-            <label><input name="source" type="radio" value="whatsapp"><span>WhatsApp</span></label>
-            <label><input name="source" type="radio" value="email"><span>E-posta</span></label>
+          <fieldset class="record-filters" aria-label="Source">
+            <label><input name="source" type="radio" value="all" checked><span data-i18n="records.all">All</span></label>
+            <label><input name="source" type="radio" value="note"><span data-i18n="records.notes">Notes</span></label>
+            <label><input name="source" type="radio" value="chat"><span data-i18n="records.chats">AI chats</span></label>
+            <label><input name="source" type="radio" value="whatsapp"><span data-i18n="records.whatsapp">WhatsApp</span></label>
+            <label><input name="source" type="radio" value="email"><span data-i18n="records.email">Mail</span></label>
           </fieldset>
           <details class="record-dates">
-            <summary>Tarih <span id="record-date-count" hidden>· 1</span></summary>
+            <summary><span data-i18n="records.date">Date</span> <span id="record-date-count" hidden>· 1</span></summary>
             <div class="record-date-fields">
-              <label>Başlangıç<input name="from" type="date"></label>
-              <label>Bitiş<input name="to" type="date"></label>
+              <label><span data-i18n="records.from">From</span><input name="from" type="date"></label>
+              <label><span data-i18n="records.to">To</span><input name="to" type="date"></label>
             </div>
           </details>
         </div>
@@ -131,12 +135,12 @@
       <div class="record-list">
         <p id="record-status" role="status"></p>
         <div id="record-results"></div>
-        <button id="record-more" type="button" hidden>Daha fazla göster</button>
+        <button id="record-more" type="button" data-i18n="records.more" hidden>Show more</button>
       </div>
-      <aside id="record-detail" class="record-detail" aria-label="Kaynak kaydı" hidden>
+      <aside id="record-detail" class="record-detail" data-i18n-aria="records.source" aria-label="Source record" hidden>
         <div class="reader-bar">
-          <span>Kaynak kaydı</span>
-          <button id="record-close" class="reader-close" type="button" aria-label="Kaynağı kapat">
+          <span data-i18n="records.source">Source record</span>
+          <button id="record-close" class="reader-close" type="button" data-i18n-aria="nav.close" aria-label="Close">
             <span aria-hidden="true">×</span>
           </button>
         </div>
@@ -147,46 +151,71 @@
 
   <section id="notes" class="view records-view" aria-labelledby="notes-title" hidden>
     <header class="records-toolbar">
-      <h1 id="notes-title" class="page-title">Notlar</h1>
+      <div class="brain-heading">
+        <h1 id="notes-title" class="page-title" data-i18n="notes.title">Brain</h1>
+        <div class="fitness-subtabs brain-subtabs" role="tablist" aria-label="Brain views">
+          <button type="button" role="tab" data-brain-mode="notes" class="on" aria-selected="true" data-i18n="notes.tab.notes">Notes</button>
+          <button type="button" role="tab" data-brain-mode="distillations" aria-selected="false" data-i18n="notes.tab.distillations">Distillations</button>
+          <button type="button" role="tab" data-brain-mode="conversations" aria-selected="false" data-i18n="notes.tab.conversations">Conversations</button>
+        </div>
+      </div>
       <form id="notes-form" role="search">
         <div class="record-query-row">
-          <input name="q" type="search" aria-label="Notlarda ara" placeholder="Notlarda ara" maxlength="200" autocomplete="off">
-          <button type="submit">Ara</button>
+          <input name="q" type="search" data-i18n-aria="notes.placeholder" data-i18n-placeholder="notes.placeholder" aria-label="Search notes" placeholder="Search notes" maxlength="200" autocomplete="off">
+          <button type="submit" data-i18n="records.search_btn">Search</button>
         </div>
-        <div class="record-filter-row">
-          <fieldset class="record-filters" aria-label="Not kaynağı">
-            <label><input name="source" type="radio" value="all" checked><span>Tümü</span></label>
+        <div class="record-filter-row notes-tier-notes">
+          <fieldset class="record-filters" aria-label="Note source">
+            <label><input name="source" type="radio" value="all" checked><span data-i18n="records.all">All</span></label>
             <label><input name="source" type="radio" value="brain"><span>Second Brain</span></label>
             <label><input name="source" type="radio" value="keep"><span>Google Keep</span></label>
           </fieldset>
-          <select name="view" class="notes-view-filter" aria-label="Not görünümü">
-            <option value="active">Kişisel notlar</option>
-            <option value="files">Dosyalar</option>
-            <option value="archive">Keep arşivi</option>
-            <option value="log">İşlem günlüğü</option>
+          <select name="view" class="notes-view-filter" aria-label="Note view">
+            <option value="active" data-i18n="notes.view.active">Personal notes</option>
+            <option value="files" data-i18n="notes.view.files">Files</option>
+            <option value="archive" data-i18n="notes.view.archive">Keep archive</option>
           </select>
         </div>
-        <div class="notes-log-filters" hidden>
-          <select name="origin" class="notes-view-filter" aria-label="Yazan" disabled>
-            <option value="all">Tüm yazanlar</option>
-            <option value="distilled">Damıtılan</option>
-            <option value="agent">Ajan</option>
-            <option value="manual">Elle</option>
+        <div class="notes-log-filters notes-tier-distillations" hidden>
+          <select name="origin" class="notes-view-filter" aria-label="Author" disabled>
+            <option value="all" data-i18n="notes.origin.all">All authors</option>
+            <option value="distilled" data-i18n="notes.origin.distilled">Distilled</option>
+            <option value="agent" data-i18n="notes.origin.agent">Agent</option>
+            <option value="manual" data-i18n="notes.origin.manual">Manual</option>
           </select>
-          <select name="kind" class="notes-view-filter" aria-label="Tür" disabled>
-            <option value="all">Tüm türler</option>
-            <option value="decision">Karar</option>
-            <option value="fact">Bilgi</option>
-            <option value="preference">Tercih</option>
-            <option value="event">Olay</option>
-            <option value="lesson">Ders</option>
-            <option value="todo">Yapılacak</option>
+          <select name="kind" class="notes-view-filter" aria-label="Kind" disabled>
+            <option value="all" data-i18n="notes.kind.all">All kinds</option>
+            <option value="decision" data-i18n="notes.kind.decision">Decision</option>
+            <option value="fact" data-i18n="notes.kind.fact">Fact</option>
+            <option value="preference" data-i18n="notes.kind.preference">Preference</option>
+            <option value="event" data-i18n="notes.kind.event">Event</option>
+            <option value="lesson" data-i18n="notes.kind.lesson">Lesson</option>
+            <option value="todo" data-i18n="notes.kind.todo">Todo</option>
           </select>
-          <select name="topic" class="notes-view-filter" aria-label="Konu" disabled>
-            <option value="all">Tüm konular</option>
+          <select name="topic" class="notes-view-filter" aria-label="Topic" disabled>
+            <option value="all" data-i18n="notes.topic.all">All topics</option>
           </select>
           <input type="hidden" name="conversation" value="" disabled>
-          <button type="button" class="notes-conversation-filter" hidden aria-label="Sohbet filtresini kaldır"></button>
+          <button type="button" class="notes-conversation-filter" hidden aria-label="Clear chat filter"></button>
+        </div>
+        <div class="record-filter-row notes-tier-conversations" hidden>
+          <fieldset class="record-filters" aria-label="Distillation status">
+            <label><input name="distilled" type="radio" value="all" checked disabled><span data-distilled-label="all" data-i18n="notes.distilled.all">All</span></label>
+            <label><input name="distilled" type="radio" value="yes" disabled><span data-distilled-label="yes" data-i18n="notes.distilled.yes">Has distillations</span></label>
+            <label><input name="distilled" type="radio" value="no" disabled><span data-distilled-label="no" data-i18n="notes.distilled.no">Undistilled</span></label>
+          </fieldset>
+          <div class="notes-conv-controls">
+            <select name="harness" class="notes-view-filter" aria-label="Tool" disabled>
+              <option value="all" data-i18n="notes.harness.all">All tools</option>
+            </select>
+            <details class="record-dates">
+              <summary><span data-i18n="records.date">Date</span> <span id="notes-date-count" hidden>· 1</span></summary>
+              <div class="record-date-fields">
+                <label><span data-i18n="records.from">From</span><input name="from" type="date" disabled></label>
+                <label><span data-i18n="records.to">To</span><input name="to" type="date" disabled></label>
+              </div>
+            </details>
+          </div>
         </div>
       </form>
     </header>
@@ -194,12 +223,12 @@
       <div class="record-list">
         <p id="notes-status" class="muted" role="status"></p>
         <div id="notes-results"></div>
-        <button id="notes-more" type="button" hidden>Daha fazla göster</button>
+        <button id="notes-more" type="button" data-i18n="records.more" hidden>Show more</button>
       </div>
-      <aside id="notes-detail" class="record-detail" aria-label="Not" hidden>
+      <aside id="notes-detail" class="record-detail" data-i18n-aria="notes.detail" aria-label="Note" hidden>
         <div class="reader-bar">
-          <span>Not</span>
-          <button id="notes-close" class="reader-close" type="button" aria-label="Notu kapat">
+          <span id="notes-reader-label" data-i18n="notes.detail">Note</span>
+          <button id="notes-close" class="reader-close" type="button" data-i18n-aria="nav.close" aria-label="Close">
             <span aria-hidden="true">×</span>
           </button>
         </div>
@@ -212,42 +241,42 @@
     <div class="mail-toolbar">
       <div class="mail-head">
         <div>
-          <h1 id="mail-title" class="page-title">E-posta</h1>
+          <h1 id="mail-title" class="page-title" data-i18n="mail.title">Mail</h1>
           <p id="mail-summary" class="muted"></p>
         </div>
       </div>
-      <div id="mail-accounts" class="mail-accounts" role="group" aria-label="E-posta hesapları"></div>
+      <div id="mail-accounts" class="mail-accounts" role="group" aria-label="Mail accounts"></div>
       <details id="mail-setup" class="mail-setup" hidden>
         <summary id="mail-setup-summary"></summary>
         <div id="mail-setup-body" class="mail-setup-body"></div>
       </details>
       <form id="mail-form" role="search" class="record-form mail-form">
-        <label class="record-query">Arama
-          <input name="q" type="search" placeholder="Konu, gönderen, alıcı veya özet" maxlength="200" autocomplete="off">
+        <label class="record-query"><span data-i18n="mail.search">Search</span>
+          <input name="q" type="search" data-i18n-placeholder="mail.placeholder" placeholder="Subject, sender, recipient, or snippet" maxlength="200" autocomplete="off">
         </label>
-        <label>Yön
+        <label><span data-i18n="mail.direction">Direction</span>
           <select name="direction">
-            <option value="all">Tümü</option>
-            <option value="in">Gelen</option>
-            <option value="out">Giden</option>
+            <option value="all" data-i18n="records.all">All</option>
+            <option value="in" data-i18n="mail.in">Inbox</option>
+            <option value="out" data-i18n="mail.out">Sent</option>
           </select>
         </label>
-        <label>Başlangıç<input name="from" type="date"></label>
-        <label>Bitiş<input name="to" type="date"></label>
-        <button class="primary" type="submit">Filtrele</button>
-        <button id="mail-reset" class="ghost" type="button" hidden>Temizle</button>
+        <label><span data-i18n="records.from">From</span><input name="from" type="date"></label>
+        <label><span data-i18n="records.to">To</span><input name="to" type="date"></label>
+        <button class="primary" type="submit" data-i18n="mail.filter">Filter</button>
+        <button id="mail-reset" class="ghost" type="button" data-i18n="mail.reset" hidden>Clear</button>
       </form>
     </div>
     <div class="record-columns mail-columns">
       <div class="record-list mail-list">
-        <p id="mail-status" class="muted" role="status">E-postalar yükleniyor…</p>
+        <p id="mail-status" class="muted" role="status" data-i18n="mail.loading">Loading mail…</p>
         <div id="mail-results"></div>
-        <button id="mail-more" type="button" hidden>Daha fazla göster</button>
+        <button id="mail-more" type="button" data-i18n="records.more" hidden>Show more</button>
       </div>
-      <aside id="mail-detail" class="record-detail mail-detail" aria-label="E-posta ayrıntısı" hidden>
+      <aside id="mail-detail" class="record-detail mail-detail" data-i18n-aria="mail.detail" aria-label="Mail record" hidden>
         <div class="reader-bar">
-          <span>E-posta kaydı</span>
-          <button id="mail-close" class="reader-close" type="button" aria-label="Ayrıntıyı kapat">
+          <span data-i18n="mail.detail">Mail record</span>
+          <button id="mail-close" class="reader-close" type="button" data-i18n-aria="nav.close" aria-label="Close">
             <span aria-hidden="true">×</span>
           </button>
         </div>
@@ -260,141 +289,210 @@
     <div class="fitness-wrap">
       <header class="fitness-heading">
         <div>
-          <h1 id="fitness-title" class="page-title">Fitness</h1>
+          <h1 id="fitness-title" class="page-title" data-i18n="fit.title">Fitness</h1>
           <p id="fitness-phase" class="muted" hidden></p>
         </div>
-        <div class="fitness-jumps" aria-label="Fitness bölümleri">
-          <button type="button" data-fitness-jump="fitness-body">Vücut ölçümleri</button>
-          <button type="button" data-fitness-jump="progress">Gym ilerleme</button>
-          <button type="button" data-fitness-jump="bp">Tansiyon</button>
+        <div class="fitness-subtabs" role="tablist" aria-label="Fitness sections">
+          <button type="button" role="tab" data-fitness-subtab="nutrition" class="on" aria-selected="true" data-i18n="fit.tab.nutrition">Nutrition</button>
+          <button type="button" role="tab" data-fitness-subtab="body" aria-selected="false" data-i18n="fit.tab.body">Body &amp; Gym</button>
+          <button type="button" role="tab" data-fitness-subtab="health" aria-selected="false" data-i18n="fit.tab.health">Health</button>
+          <button type="button" role="tab" data-fitness-subtab="protocol" aria-selected="false" data-i18n="fit.tab.protocol">Protocol</button>
         </div>
       </header>
-      <p id="macro-status" role="status"></p>
-      <button id="macro-retry" type="button" hidden>Tekrar dene</button>
-      <div id="macro-content" hidden>
-        <div class="fitness-overview">
-          <section class="fitness-card fitness-day" aria-labelledby="fitness-day-title">
-            <div class="fitness-panel-head">
-              <h2 id="fitness-day-title"></h2>
-              <div class="fitness-day-actions">
-                <button type="button" id="fitness-range-clear" hidden>Aralığı temizle</button>
-                <button type="button" id="fitness-today" hidden>Bugüne dön</button>
+
+      <!-- SUBTAB 1: NUTRITION -->
+      <div data-fitness-panel="nutrition" role="tabpanel">
+        <p id="macro-status" role="status"></p>
+        <button id="macro-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+        <div id="macro-content" hidden>
+          <div class="fitness-overview">
+            <section class="fitness-card fitness-day" aria-labelledby="fitness-day-title">
+              <div class="fitness-panel-head">
+                <h2 id="fitness-day-title"></h2>
+                <div class="fitness-day-actions">
+                  <button type="button" id="fitness-range-clear" data-i18n="macro.clear_range" hidden>Clear range</button>
+                  <button type="button" id="fitness-today" data-i18n="macro.back_today" hidden>Back to today</button>
+                </div>
               </div>
-            </div>
-            <div id="fitness-day-detail" aria-live="polite"></div>
-          </section>
-          <section class="fitness-card fitness-month" aria-labelledby="fitness-month-title">
-            <div class="fitness-panel-head">
-              <h2 id="fitness-month-title" aria-live="polite"></h2>
-              <div class="fitness-month-controls">
-                <button type="button" data-month-step="-1" aria-label="Önceki ay">‹</button>
-                <button type="button" data-month-step="1" aria-label="Sonraki ay">›</button>
+              <div id="fitness-day-detail" aria-live="polite"></div>
+            </section>
+            <section class="fitness-card fitness-month" aria-labelledby="fitness-month-title">
+              <div class="fitness-panel-head">
+                <h2 id="fitness-month-title" aria-live="polite"></h2>
+                <div class="fitness-month-controls">
+                  <button type="button" data-month-step="-1" data-i18n-aria="macro.prev_month" aria-label="Previous month">‹</button>
+                  <button type="button" data-month-step="1" data-i18n-aria="macro.next_month" aria-label="Next month">›</button>
+                </div>
               </div>
-            </div>
-            <div class="fitness-weekdays" aria-hidden="true"><span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span>Cmt</span><span>Paz</span></div>
-            <div id="fitness-calendar" class="fitness-calendar" role="group" aria-labelledby="fitness-month-title"></div>
-            <div class="fitness-legend">
-              <span class="fitness-under">Hedef altı</span><span class="fitness-in">Hedefte</span>
-              <span class="fitness-over">Hedef üstü</span><span class="fitness-high">Koruma üstü</span>
-              <span class="fitness-protein-key">Protein hedefi</span>
-            </div>
-            <p class="fitness-range-hint">Günlerin üzerine basılı tutup sürükleyerek (veya Shift+tık ile) ortalama görebilirsin.</p>
-          </section>
-        </div>
-        <details class="fitness-trends" id="fitness-trends" hidden>
-          <summary>Ayın beslenme grafikleri</summary>
-          <div id="macro-chart-range-bar" class="macro-chart-range-bar" hidden></div>
-          <div id="macro-charts" class="macro-charts"></div>
-        </details>
-      </div>
-      <section id="fitness-body" class="fitness-section" tabindex="-1" aria-labelledby="fitness-body-title">
-        <div class="macro-section-head">
-          <h2 class="macro-days-title" id="fitness-body-title">Vücut ölçümleri</h2>
-          <span id="macro-body-meta" class="muted"></span>
-        </div>
-        <p id="fitness-body-empty" class="muted">Henüz vücut ölçümü kaydedilmemiş.</p>
-        <div id="macro-body-section" class="macro-body-section" hidden>
-          <div id="macro-body-charts" class="macro-charts"></div>
-          <details id="macro-body-history" class="macro-body-history">
-            <summary id="macro-body-summary"></summary>
-            <div class="macro-table-wrap">
-              <table class="macro-table macro-body-table">
-                <thead><tr><th scope="col">Gün</th><th scope="col">Kilo</th><th scope="col">Bel (göbek)</th><th scope="col">Bel (doğal)</th><th scope="col">Not</th></tr></thead>
-                <tbody id="macro-body-rows"></tbody>
-              </table>
-            </div>
+              <div id="fitness-weekdays" class="fitness-weekdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+              <div id="fitness-calendar" class="fitness-calendar" role="group" aria-labelledby="fitness-month-title"></div>
+              <div class="fitness-legend">
+                <span class="fitness-under" data-i18n="macro.band.under">Under target</span>
+                <span class="fitness-in" data-i18n="macro.band.in">On target</span>
+                <span class="fitness-over" data-i18n="macro.band.over">Over target</span>
+                <span class="fitness-high" data-i18n="macro.band.high">Over maintenance</span>
+                <span class="fitness-protein-key" data-i18n="macro.band.protein">Protein target</span>
+              </div>
+              <p class="fitness-range-hint" data-i18n="macro.range_hint">Click and drag across days (or Shift+click across months) to view range averages.</p>
+            </section>
+          </div>
+          <details class="fitness-trends" id="fitness-trends" hidden>
+            <summary data-i18n="macro.trends">Monthly nutrition charts</summary>
+            <div id="macro-chart-range-bar" class="macro-chart-range-bar" hidden></div>
+            <div id="macro-charts" class="macro-charts"></div>
           </details>
         </div>
-      </section>
-      <section id="progress" class="fitness-section" tabindex="-1" aria-labelledby="progress-title">
-        <div class="macro-section-head">
-          <h2 id="progress-title" class="macro-days-title">Gym ilerleme</h2>
-        </div>
-        <p id="progress-status" role="status"></p>
-        <button id="progress-retry" type="button" hidden>Tekrar dene</button>
-        <div id="progress-content" hidden>
-          <section id="progress-estimates-block" class="progress-block" hidden aria-labelledby="progress-estimates-title">
-            <h3 id="progress-estimates-title">Kas değişimi tahminleri</h3>
-            <p class="muted">Bunlar ölçüm değil, tahmindir. Aralık sıfırı içeriyorsa fark ayırt edilemiyor demektir.</p>
-            <div id="progress-estimates"></div>
-          </section>
-          <section id="progress-lifts-block" class="progress-block" hidden aria-labelledby="progress-lifts-title">
-            <h3 id="progress-lifts-title">Güç</h3>
-            <p class="muted">Tahmini 1TM, Epley formülüyle günün en iyi seti üzerinden; 12 tekrardan uzun setler hesaba girmez.</p>
-            <div class="macro-table-wrap">
-              <table class="macro-table progress-table">
-                <thead><tr><th scope="col">Hareket</th><th scope="col">İlk</th><th scope="col">En iyi</th><th scope="col">Son</th><th scope="col">Değişim</th><th scope="col">Trend</th></tr></thead>
-                <tbody id="progress-lifts"></tbody>
-              </table>
-            </div>
-          </section>
-          <section id="progress-tape-block" class="progress-block" hidden aria-labelledby="progress-tape-title">
-            <h3 id="progress-tape-title">Mezura ölçüleri</h3>
-            <p id="progress-tape-summary" class="muted"></p>
-            <div class="macro-table-wrap">
-              <table class="macro-table progress-table">
-                <thead><tr><th scope="col">Gün</th><th scope="col">Kilo</th><th scope="col">Bel (göbek)</th><th scope="col">Kol</th><th scope="col">Göğüs</th><th scope="col">Uyluk</th><th scope="col">Omuz</th><th scope="col">Not</th></tr></thead>
-                <tbody id="progress-tape"></tbody>
-              </table>
-            </div>
-          </section>
-          <section id="progress-photos-block" class="progress-block" hidden aria-labelledby="progress-photos-title">
-            <h3 id="progress-photos-title">Fotoğraf karşılaştırma</h3>
-            <div class="progress-pickers">
-              <label>Önce <select id="progress-before"></select></label>
-              <label>Sonra <select id="progress-after"></select></label>
-            </div>
-            <p id="progress-photo-warning" class="progress-warning" hidden></p>
-            <div id="progress-compare" class="progress-compare"></div>
-          </section>
-        </div>
-      </section>
-      <section id="bp" class="fitness-section" tabindex="-1" aria-labelledby="bp-title">
-        <div class="macro-section-head">
-          <h2 id="bp-title" class="macro-days-title">Tansiyon ve nabız</h2>
-        </div>
-        <p id="bp-status" role="status"></p>
-        <button id="bp-retry" type="button" hidden>Tekrar dene</button>
-        <div id="bp-content" hidden>
-          <div id="bp-cards" class="bp-cards"></div>
-          <section class="macro-chart bp-chart" aria-labelledby="bp-chart-title">
-            <div class="macro-chart-head">
-              <h2 id="bp-chart-title">Günlük ortalamalar</h2>
-              <span>mmHg</span>
-            </div>
-            <div id="bp-plot"></div>
-            <div class="macro-legend">
-              <span class="bp-systolic"><i class="dot-key"></i>Sistolik (SYS)</span>
-              <span class="bp-diastolic"><i class="dot-key"></i>Diyastolik (DIA)</span>
-              <span><i class="line-key"></i>Referans</span>
-            </div>
-          </section>
-          <section aria-labelledby="bp-history-title">
-            <h2 id="bp-history-title" class="macro-days-title">Ölçüm geçmişi</h2>
-            <div id="bp-history"></div>
-          </section>
-        </div>
-      </section>
+      </div>
+
+      <!-- SUBTAB 2: BODY & GYM -->
+      <div data-fitness-panel="body" role="tabpanel" hidden>
+        <section id="fitness-body" class="fitness-section fitness-section-first" tabindex="-1" aria-labelledby="fitness-body-title">
+          <div class="macro-section-head">
+            <h2 class="macro-days-title" id="fitness-body-title" data-i18n="body.title">Body Measurements</h2>
+            <span id="macro-body-meta" class="muted"></span>
+          </div>
+          <p id="fitness-body-empty" class="muted" data-i18n="body.empty">No body measurements recorded yet.</p>
+          <div id="macro-body-section" class="macro-body-section" hidden>
+            <div id="macro-body-charts" class="macro-charts"></div>
+            <details id="macro-body-history" class="macro-body-history">
+              <summary id="macro-body-summary"></summary>
+              <div class="macro-table-wrap">
+                <table class="macro-table macro-body-table">
+                  <thead><tr>
+                    <th scope="col" data-i18n="body.col.day">Date</th>
+                    <th scope="col" data-i18n="body.col.weight">Weight</th>
+                    <th scope="col" data-i18n="body.col.navel">Waist (navel)</th>
+                    <th scope="col" data-i18n="body.col.natural">Waist (natural)</th>
+                    <th scope="col" data-i18n="body.col.note">Note</th>
+                  </tr></thead>
+                  <tbody id="macro-body-rows"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section id="progress" class="fitness-section" tabindex="-1" aria-labelledby="progress-title">
+          <div class="macro-section-head">
+            <h2 id="progress-title" class="macro-days-title" data-i18n="prog.title">Gym Progress</h2>
+          </div>
+          <p id="progress-status" role="status"></p>
+          <button id="progress-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+          <div id="progress-content" hidden>
+            <section id="progress-estimates-block" class="progress-block" hidden aria-labelledby="progress-estimates-title">
+              <h3 id="progress-estimates-title" data-i18n="prog.estimates">Muscle Change Estimates</h3>
+              <p class="muted" data-i18n="prog.estimates_note">These are estimates, not direct measurements. If the range includes zero, the change is indistinguishable from noise.</p>
+              <div id="progress-estimates"></div>
+            </section>
+            <section id="progress-lifts-block" class="progress-block" hidden aria-labelledby="progress-lifts-title">
+              <h3 id="progress-lifts-title" data-i18n="prog.strength">Strength</h3>
+              <p class="muted" data-i18n="prog.strength_note">Estimated 1RM (Epley) from the day’s best working set; sets over 12 reps are excluded.</p>
+              <div class="macro-table-wrap">
+                <table class="macro-table progress-table">
+                  <thead><tr>
+                    <th scope="col" data-i18n="prog.col.lift">Lift</th>
+                    <th scope="col" data-i18n="prog.col.first">First</th>
+                    <th scope="col" data-i18n="prog.col.best">Best</th>
+                    <th scope="col" data-i18n="prog.col.latest">Latest</th>
+                    <th scope="col" data-i18n="prog.col.change">Change</th>
+                    <th scope="col" data-i18n="prog.col.trend">Trend</th>
+                  </tr></thead>
+                  <tbody id="progress-lifts"></tbody>
+                </table>
+              </div>
+            </section>
+            <section id="progress-tape-block" class="progress-block" hidden aria-labelledby="progress-tape-title">
+              <h3 id="progress-tape-title" data-i18n="prog.tape">Tape Measurements</h3>
+              <p id="progress-tape-summary" class="muted"></p>
+              <div class="macro-table-wrap">
+                <table class="macro-table progress-table">
+                  <thead><tr>
+                    <th scope="col" data-i18n="body.col.day">Date</th>
+                    <th scope="col" data-i18n="body.col.weight">Weight</th>
+                    <th scope="col" data-i18n="body.col.navel">Waist (navel)</th>
+                    <th scope="col" data-i18n="prog.col.arm">Arm</th>
+                    <th scope="col" data-i18n="prog.col.chest">Chest</th>
+                    <th scope="col" data-i18n="prog.col.thigh">Thigh</th>
+                    <th scope="col" data-i18n="prog.col.shoulders">Shoulders</th>
+                    <th scope="col" data-i18n="body.col.note">Note</th>
+                  </tr></thead>
+                  <tbody id="progress-tape"></tbody>
+                </table>
+              </div>
+            </section>
+            <section id="progress-photos-block" class="progress-block" hidden aria-labelledby="progress-photos-title">
+              <h3 id="progress-photos-title" data-i18n="prog.photos">Photo Comparison</h3>
+              <div class="progress-pickers">
+                <label><span data-i18n="prog.before">Before</span> <select id="progress-before"></select></label>
+                <label><span data-i18n="prog.after">After</span> <select id="progress-after"></select></label>
+              </div>
+              <p id="progress-photo-warning" class="progress-warning" hidden></p>
+              <div id="progress-compare" class="progress-compare"></div>
+            </section>
+          </div>
+        </section>
+      </div>
+
+      <!-- SUBTAB 3: HEALTH (Bloodwork + BP + Spermiogram + Radiology + Vaccines) -->
+      <div data-fitness-panel="health" role="tabpanel" hidden>
+        <section id="health-labs" class="fitness-section fitness-section-first" tabindex="-1" aria-labelledby="health-labs-title">
+          <div class="macro-section-head">
+            <h2 id="health-labs-title" class="macro-days-title" data-i18n="health.labs_title">Bloodwork &amp; Biomarkers</h2>
+            <span id="health-labs-meta" class="muted"></span>
+          </div>
+          <p id="health-status" role="status"></p>
+          <button id="health-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+          <div id="health-content" hidden>
+            <div id="health-watch-block" class="health-block" hidden></div>
+            <div id="health-trends-block" class="health-block" hidden></div>
+            <div id="health-panels-block" class="health-block"></div>
+            <div id="health-draws-block" class="health-block" hidden></div>
+            <div id="health-checklist-block" class="health-block" hidden></div>
+          </div>
+        </section>
+
+        <section id="bp" class="fitness-section" tabindex="-1" aria-labelledby="bp-title">
+          <div class="macro-section-head">
+            <h2 id="bp-title" class="macro-days-title" data-i18n="bp.title">Blood Pressure &amp; Pulse</h2>
+          </div>
+          <p id="bp-status" role="status"></p>
+          <button id="bp-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+          <div id="bp-content" hidden>
+            <div id="bp-cards" class="bp-cards"></div>
+            <section class="macro-chart bp-chart" aria-labelledby="bp-chart-title">
+              <div class="macro-chart-head">
+                <h2 id="bp-chart-title" data-i18n="bp.chart_title">Daily Averages</h2>
+                <span>mmHg</span>
+              </div>
+              <div id="bp-plot"></div>
+              <div class="macro-legend">
+                <span class="bp-systolic"><i class="dot-key"></i><span data-i18n="bp.sys">Systolic (SYS)</span></span>
+                <span class="bp-diastolic"><i class="dot-key"></i><span data-i18n="bp.dia">Diastolic (DIA)</span></span>
+                <span><i class="line-key"></i><span data-i18n="bp.ref">Reference</span></span>
+              </div>
+            </section>
+            <section aria-labelledby="bp-history-title">
+              <h2 id="bp-history-title" class="macro-days-title" data-i18n="bp.history">Reading History</h2>
+              <div id="bp-history"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="health-clinical" class="fitness-section" tabindex="-1" hidden>
+          <div id="health-sperm-block" class="health-block" hidden></div>
+          <div id="health-imaging-block" class="health-block" hidden></div>
+          <div id="health-vaccines-block" class="health-block" hidden></div>
+        </section>
+      </div>
+
+      <!-- SUBTAB 4: PROTOCOL (Supps + Meds + Gear + Inventory) -->
+      <div data-fitness-panel="protocol" role="tabpanel" hidden>
+        <section id="protocol-view" class="fitness-section fitness-section-first" tabindex="-1">
+          <p id="protocol-status" role="status"></p>
+          <button id="protocol-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+          <div id="protocol-content" hidden></div>
+        </section>
+      </div>
     </div>
   </section>
 
@@ -402,12 +500,12 @@
     <div class="conn-wrap">
       <header class="conn-head">
         <div>
-          <h1 id="conn-title" class="page-title">Bağlantılar</h1>
-          <p id="conn-subtitle" class="muted">Defter'e bağlı tüm kişisel veri kaynakları, hesaplar ve indeks durumu.</p>
+          <h1 id="conn-title" class="page-title" data-i18n="conn.title">Connections</h1>
+          <p id="conn-subtitle" class="muted" data-i18n="conn.subtitle">All personal data sources, accounts, and index status connected to Defter.</p>
         </div>
         <div class="conn-actions">
           <span id="conn-db-meta" class="muted conn-db-meta"></span>
-          <button id="conn-refresh" type="button">Yenile</button>
+          <button id="conn-refresh" type="button" data-i18n="conn.refresh">Refresh</button>
         </div>
       </header>
       <p id="conn-status" class="muted" role="status" hidden></p>
@@ -420,29 +518,32 @@
   <section id="mx" class="view" aria-labelledby="mx-title" hidden>
     <div class="mx-wrap">
       <div class="mx-head">
-        <h1 id="mx-title" class="page-title">Eşleşmeler</h1>
-        <p class="muted">Aynı insanın farklı kaynaklardaki kayıtları. Kararlar ayrı dosyada tutulur, yeni veri gelince korunur; her karar geri alınabilir.</p>
+        <h1 id="mx-title" class="page-title" data-i18n="mx.title">Matches</h1>
+        <p class="muted" data-i18n="mx.subtitle">Records of the same person across sources. Decisions are stored separately and always reversible.</p>
         <div id="mx-seg" class="seg"></div>
       </div>
       <div id="mx-list"></div>
-      <h3 class="mx-h3">Karar geçmişi</h3>
+      <h3 class="mx-h3" data-i18n="mx.history">Decision history</h3>
       <div id="mx-hist"></div>
     </div>
   </section>
 
   <aside id="panel" class="panel" hidden>
-    <button id="pclose" class="pclose" aria-label="Kapat">×</button>
+    <button id="pclose" class="pclose" data-i18n-aria="nav.close" aria-label="Close">×</button>
     <div id="pbody"></div>
   </aside>
   <div id="lightbox" class="lightbox" hidden><img alt=""></div>
 </main>
 <script src="/static/d3-force.bundle.min.js"></script>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/records.js"></script>
 <script src="/static/mail.js"></script>
 <script src="/static/macros.js"></script>
 <script src="/static/blood-pressure.js"></script>
 <script src="/static/progress.js"></script>
+<script src="/static/health.js"></script>
+<script src="/static/protocol.js"></script>
 <script src="/static/connections.js"></script>
 </body>
 </html>

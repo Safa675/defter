@@ -168,7 +168,10 @@ def test_link_and_split(store):
 def test_password_hash_and_sessions(tmp_path):
     a = authmod.Auth(tmp_path / "st")
     with pytest.raises(ValueError):
-        a.set_password("kisa")
+        a.set_password("x" * (authmod.MIN_LEN - 1))
+    p12 = "a" * authmod.MIN_LEN
+    a.set_password(p12)
+    assert a.login("1.2.3.4", p12)
     a.set_password(PW)
     assert PW not in (tmp_path / "st" / "password").read_text()
     assert (tmp_path / "st" / "password").stat().st_mode & 0o777 == 0o600
@@ -176,6 +179,25 @@ def test_password_hash_and_sessions(tmp_path):
     assert tok and a.valid(tok)
     a.set_password(PW + "x")  # şifre değişince eski oturum düşer
     assert not a.valid(tok)
+
+
+def test_set_password_cli_rejects_short_immediately(tmp_path, monkeypatch, capsys):
+    st = tmp_path / "st"
+    monkeypatch.setenv("CFV_SITE_STATE", str(st))
+    monkeypatch.setattr(authmod.sys.stdin, "isatty", lambda: True)
+    prompts = []
+
+    def fake_getpass(prompt):
+        prompts.append(prompt)
+        return "short11char"
+
+    monkeypatch.setattr(authmod.getpass, "getpass", fake_getpass)
+    rc = authmod.set_password_cli()
+    assert rc == 1
+    assert len(prompts) == 1  # Tekrar sormadan hemen reddeder
+    err = capsys.readouterr().err
+    assert "HATA:" in err and "12" in err and "11" in err
+    assert not (st / "password").exists()
 
 
 def test_lockout(tmp_path):
@@ -279,6 +301,7 @@ PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static
              "/api/hours?from=2024-01-01&to=2024-01-03", "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01",
              "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
              "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1", "/api/notes",
+             "/api/conversations",
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
              "/api/macros", "/static/blood-pressure.js", "/api/bp", "/static/progress.js", "/api/progress",
              "/api/progress/photo?name=a.jpg", "/api/mail", "/api/mail/1", "/api/connections",
@@ -1062,3 +1085,114 @@ def test_notes_files_view_separates_asset_cards_from_active_notes(tmp_path):
         files = record_search.find_notes(conn, "", "brain", "files", 0)["results"]
         assert [r["title"] for r in active] == ["Dating & Relationships"]
         assert [r["title"] for r in files] == ["Safa CV PDF"]
+
+
+def test_conversations_browse_filters_facets_and_turn_parsing(tmp_path):
+    import datetime as dt
+    from contextlib import closing
+    from defter.timeline import db as cdb
+    from defter.timeline.ingest import Batch
+    from defter.site import record_search
+
+    cited = "conversations/claude-code/2026/12/20261210-0900-aaaa.md"
+    modern_body = (
+        "\n# Pilot review\n\n"
+        "**user** · 09:00Z\n\nCheck the rule count.\n\n"
+        "**assistant** · 09:00Z\n\n- `Bash` — ls -la\n\n"
+        "**assistant** · 09:00Z\n\n- `Read` — rules.py\n\n"
+        "**assistant** · 09:01Z\n\nThere are **47 rules**.\n"
+    )
+    legacy_body = (
+        "\n**User** (2025-11-22 1:29 PM): How does macro inflation affect ratios?\n\n"
+        "**Assistant** (2025-11-22 1:30 PM): Nominal ratios expand under inflation.\n"
+    )
+    plain_body = "\n# Raw note\n\nNo speaker markers in this old transcript.\n"
+
+    path = cdb.init_db(tmp_path / "convos.sqlite")
+    with closing(cdb.connect(path)) as conn, conn:
+        chats = Batch(conn, "brain-archive:archive", tmp_path / "archive/conversations", "test")
+        cc_id = chats.event(
+            "claude-code:aaaa", "brain_conversation", dt.datetime(2026, 12, 10, 9, tzinfo=dt.timezone.utc),
+            title="Pilot review", body=modern_body,
+            payload={"brain_ref": "session:archive:claude-code:aaaa", "archive_path": cited, "model": "claude-opus-5-5"},
+        )
+        chats.event(
+            "antigravity:bbbb", "brain_conversation", dt.datetime(2026, 12, 12, 11, tzinfo=dt.timezone.utc),
+            title="HW4 review", body=plain_body,
+            payload={"brain_ref": "session:archive:antigravity:bbbb",
+                     "archive_path": "conversations/antigravity/2026/12/20261212-1100-bbbb.md"},
+        )
+        legacy = Batch(conn, "brain-legacy:legacy", tmp_path / "archive/legacy", "test")
+        leg_id = legacy.event(
+            "path:chatgpt-1", "brain_conversation", dt.datetime(2025, 11, 22, 13, tzinfo=dt.timezone.utc),
+            title="Inflation ratios", body=legacy_body,
+            payload={"brain_ref": "session:legacy:chatgpt-1", "harness": "chatgpt",
+                     "archive_path": "legacy/conversations/chatgpt/2025-11-22.md"},
+        )
+        notes = Batch(conn, "brain-notes", tmp_path / "vault", "test")
+        for idx in (1, 2):
+            notes.event(
+                f"d{idx}", "brain_note", dt.datetime(2026, 12, 10, 12, tzinfo=dt.timezone.utc),
+                title=f"Distilled {idx}", body="Extracted fact.",
+                payload={"brain_ref": f"note:d{idx}", "note_path": f"distillations/2026/d{idx}",
+                         "note_origin": "distilled", "note_kind": "fact", "topic": "bilun",
+                         "source_conversation": cited},
+            )
+
+    def facet_map(res, name):
+        return {f["value"]: f["count"] for f in res["facets"][name]}
+
+    store = Store(path, Decisions(tmp_path / "d.sqlite"))
+    with closing(store.checked_conn()) as conn:
+        all_res = record_search.find_conversations(conn)
+        assert all_res["total"] == 3 and all_res["next"] is None
+        assert [r["title"] for r in all_res["results"]] == ["HW4 review", "Pilot review", "Inflation ratios"]
+        assert facet_map(all_res, "harness") == {"antigravity": 1, "chatgpt": 1, "claude-code": 1}
+        assert facet_map(all_res, "distilled") == {"yes": 1, "no": 2}
+
+        by_title = {r["title"]: r for r in all_res["results"]}
+        assert by_title["Pilot review"]["harness"] == "claude-code"
+        assert by_title["Pilot review"]["model"] == "claude-opus-5-5"
+        assert by_title["Pilot review"]["distilled_count"] == 2
+        assert "Check the rule count." in "".join(by_title["Pilot review"]["preview"])
+        assert by_title["Inflation ratios"]["harness"] == "chatgpt"
+        assert by_title["Inflation ratios"]["distilled_count"] == 0
+
+        only_dist = record_search.find_conversations(conn, distilled="yes")
+        assert only_dist["total"] == 1 and only_dist["results"][0]["id"] == cc_id
+        # Distilled facet ignores its own filter; harness facet respects distilled=yes.
+        assert facet_map(only_dist, "distilled") == {"yes": 1, "no": 2}
+        assert facet_map(only_dist, "harness") == {"claude-code": 1}
+
+        only_chatgpt = record_search.find_conversations(conn, harness="chatgpt")
+        assert only_chatgpt["total"] == 1 and only_chatgpt["results"][0]["id"] == leg_id
+        assert facet_map(only_chatgpt, "harness") == {"antigravity": 1, "chatgpt": 1, "claude-code": 1}
+
+        q_res = record_search.find_conversations(conn, query="47 rules")
+        assert q_res["total"] == 1 and q_res["results"][0]["id"] == cc_id
+        assert record_search.find_conversations(conn, start="2026-12-11")["total"] == 1
+
+        # Turn parsing: modern with merged consecutive tool calls, legacy, and plain fallback.
+        cc_view = record_search.read(conn, cc_id, by_title["Pilot review"]["key"], "", None)
+        assert [t["role"] for t in cc_view["turns"]] == ["user", "tools", "assistant"]
+        assert len(cc_view["turns"][1]["lines"]) == 2
+        assert "<strong>47 rules</strong>" in cc_view["turns"][2]["html"]
+
+        leg_view = record_search.read(conn, leg_id, by_title["Inflation ratios"]["key"], "", None)
+        assert [t["role"] for t in leg_view["turns"]] == ["user", "assistant"]
+        assert leg_view["turns"][0]["time"] == "2025-11-22 1:29 PM"
+
+        plain_view = record_search.read(conn, by_title["HW4 review"]["id"], by_title["HW4 review"]["key"], "", None)
+        assert "turns" not in plain_view
+
+        for kwargs in ({"harness": "../etc"}, {"distilled": "maybe"}, {"start": "2026-12-10", "end": "2026-12-01"}):
+            with pytest.raises(ValueError):
+                record_search.find_conversations(conn, **kwargs)
+
+    with running_server(store, tmp_path) as port:
+        r, _ = login(port)
+        headers = {"Cookie": r.getheader("Set-Cookie").split(";", 1)[0]}
+        r, body = req(port, "GET", "/api/conversations?distilled=yes", headers=headers)
+        assert r.status == 200 and json.loads(body)["total"] == 1
+        r, _ = req(port, "GET", "/api/conversations?distilled=bogus", headers=headers)
+        assert r.status == 400

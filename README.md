@@ -7,7 +7,7 @@ The current integration imports calendar exports, Codex traces and redacted conv
 ## Run the bundled local frontend
 
 From this checkout, run `./defter-site set-password` once and enter a password
-of at least 16 characters. Then run `./defter-site serve` and open
+of at least 12 characters. Then run `./defter-site serve` and open
 `http://localhost:3050`. The server stays in the foreground; Ctrl+C stops it.
 
 The launcher sets the frontend module path automatically. By default it reads

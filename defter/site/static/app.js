@@ -3,12 +3,12 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 const DAY = 864e5;
-const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const toT = d => Date.parse(d + 'T12:00:00Z');
 const toD = t => new Date(t).toISOString().slice(0, 10);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtD = d => { const x = new Date(toT(d)); return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
-const fmtN = n => n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1) + 'b' : String(n);
+const fmtD = d => window.I18N ? I18N.fmtDate(d) : d;
+const fmtN = n => n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1) + (window.I18N?.getLang() === 'tr' ? 'b' : 'k') : String(n);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 async function api(path, opt) {
@@ -1224,17 +1224,68 @@ $('#mx').addEventListener('click', async e => {
 
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
-  tl: 'Zaman çizgisi', records: 'Arama', notes: 'Notlar', mail: 'E-posta',
-  fitness: 'Fitness', connections: 'Bağlantılar', mx: 'Eşleşmeler',
+  tl: 'Timeline', records: 'Search', notes: 'Brain', mail: 'Mail',
+  fitness: 'Fitness', connections: 'Connections', mx: 'Matches',
 };
+const tabTitle = tab => window.I18N ? I18N.t('nav.' + tab) : (TAB_TITLES[tab] || 'Defter');
+const FITNESS_SUBTABS = ['nutrition', 'body', 'health', 'protocol'];
+const FITNESS_SUBTAB_KEY = 'defter.fitnessSubtab';
+let activeTab = 'records';
+let activeFitnessSubtab = (() => {
+  try {
+    const saved = localStorage.getItem(FITNESS_SUBTAB_KEY);
+    if (FITNESS_SUBTABS.includes(saved)) return saved;
+  } catch {}
+  return 'nutrition';
+})();
 const HASH_TABS = new Set(['#records', '#notes', '#mail', '#fitness', '#fitness/bp', '#connections', '#mx']);
+const FITNESS_HASH = /^#fitness\/(nutrition|body|health|protocol|bp)$/;
+const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 
 function tabFromHash(hash) {
-  if (['#macros', '#bp', '#fitness/bp'].includes(hash)) return 'fitness';
+  if (['#macros', '#bp'].includes(hash) || FITNESS_HASH.test(hash)) return 'fitness';
+  if (BRAIN_HASH.test(hash)) return 'notes';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
   return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'records');
+}
+
+function setFitnessSubtab(subtab, { updateHash = true, scrollTo = null } = {}) {
+  const target = FITNESS_SUBTABS.includes(subtab) ? subtab : 'nutrition';
+  activeFitnessSubtab = target;
+  try { localStorage.setItem(FITNESS_SUBTAB_KEY, target); } catch {}
+  for (const btn of document.querySelectorAll('[data-fitness-subtab]')) {
+    const on = btn.dataset.fitnessSubtab === target;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+  }
+  for (const panel of document.querySelectorAll('[data-fitness-panel]')) {
+    panel.hidden = panel.dataset.fitnessPanel !== target;
+  }
+  if (updateHash) {
+    const nextHash = scrollTo === '#bp' ? '#fitness/bp' : (target === 'nutrition' ? '#fitness' : `#fitness/${target}`);
+    if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
+  }
+  $('#fitness').scrollTop = 0;
+  const tasks = [];
+  if (target === 'nutrition') tasks.push(loadMacros());
+  else if (target === 'body') tasks.push(loadMacros(), loadProgress());
+  else if (target === 'health') tasks.push(loadHealth(), loadBloodPressure());
+  else if (target === 'protocol') tasks.push(loadProtocol());
+  if (scrollTo) {
+    Promise.all(tasks).then(() => {
+      const el = $(scrollTo);
+      if (el) {
+        el.focus({ preventScroll: true });
+        el.scrollIntoView({ block: 'start' });
+      }
+    });
+  }
+}
+
+for (const btn of document.querySelectorAll('[data-fitness-subtab]')) {
+  btn.addEventListener('click', () => setFitnessSubtab(btn.dataset.fitnessSubtab));
 }
 
 function setMenuOpen(open) {
@@ -1252,6 +1303,7 @@ if ($('#menu-close')) $('#menu-close').addEventListener('click', () => setMenuOp
 if ($('#sidebar-backdrop')) $('#sidebar-backdrop').addEventListener('click', () => setMenuOpen(false));
 
 function setTab(tab) {
+  activeTab = tab;
   for (const b of document.querySelectorAll('.tabs button')) {
     const active = b.dataset.tab === tab;
     b.classList.toggle('on', active);
@@ -1267,24 +1319,22 @@ function setTab(tab) {
   $('#connections').hidden = tab !== 'connections';
   $('#sidebar')?.classList.toggle('tl-active', tab === 'tl');
   const mobTitle = $('#mob-title');
-  if (mobTitle) mobTitle.textContent = TAB_TITLES[tab] || 'Defter';
+  if (mobTitle) mobTitle.textContent = tabTitle(tab);
   setMenuOpen(false);
-  if (tab === 'records' || tab === 'notes') {
-    if (location.hash.match(RECORD_HASH)?.[1] !== tab) history.replaceState(null, '', '#' + tab);
+  if (tab === 'records') {
+    if (location.hash.match(RECORD_HASH)?.[1] !== tab) history.replaceState(null, '', '#records');
+  } else if (tab === 'notes') {
+    if (location.hash.match(RECORD_HASH)?.[1] !== 'notes' && !BRAIN_HASH.test(location.hash)) {
+      history.replaceState(null, '', '#notes');
+    }
   } else if (tab === 'mail') {
     history.replaceState(null, '', '#mail');
     loadMail();
   } else if (tab === 'fitness') {
-    const pressureLink = location.hash === '#bp' || location.hash === '#fitness/bp';
-    history.replaceState(null, '', pressureLink ? '#fitness/bp' : '#fitness');
-    $('#fitness').scrollTop = 0;
-    const loaded = Promise.all([loadMacros(), loadProgress(), loadBloodPressure()]);
-    if (pressureLink) loaded.then(() => {
-      if (location.hash === '#fitness/bp') {
-        $('#bp').focus({ preventScroll: true });
-        $('#bp').scrollIntoView({ block: 'start' });
-      }
-    });
+    const m = location.hash.match(FITNESS_HASH);
+    const pressureLink = location.hash === '#bp' || m?.[1] === 'bp';
+    const subtab = pressureLink ? 'health' : (location.hash === '#macros' ? 'nutrition' : (m?.[1] || activeFitnessSubtab));
+    setFitnessSubtab(subtab, { updateHash: true, scrollTo: pressureLink ? '#bp' : null });
   } else if (tab === 'connections') {
     history.replaceState(null, '', '#connections');
     loadConnections();
@@ -1320,7 +1370,7 @@ function showTimeline() {
 
 function buildFilters() {
   $('#filters').innerHTML = Object.entries(TYPES).map(([k, t]) =>
-    `<button class="chip on" data-type="${k}"><i data-c="${t.color}"></i>${t.label}</button>`).join('');
+    `<button class="chip${S.hidden.has(k) ? '' : ' on'}" data-type="${k}"><i data-c="${t.color}"></i>${window.I18N ? I18N.t('type.' + k) : t.label}</button>`).join('');
   for (const i of document.querySelectorAll('#filters i')) i.style.background = css(i.dataset.c);
   $('#filters').onclick = e => {
     const b = e.target.closest('[data-type]');
@@ -1376,6 +1426,7 @@ async function refreshMeta() {
 
 // ------------------------------------------------------------------ başlangıç
 document.addEventListener('DOMContentLoaded', async function init() {
+  if (window.I18N) I18N.apply();
   loadColors();
   buildFilters();
   const tab = tabFromHash(location.hash);
@@ -1384,6 +1435,12 @@ document.addEventListener('DOMContentLoaded', async function init() {
   await refreshMeta();
   if (!$('#tl').hidden) showTimeline();
   window.addEventListener('resize', () => { if (!$('#tl').hidden) resize(); });
+  window.addEventListener('defter:lang', () => {
+    buildFilters();
+    const mobTitle = $('#mob-title');
+    if (mobTitle) mobTitle.textContent = tabTitle(activeTab);
+    if (!$('#tl').hidden && S.meta && !S.meta.first) $('#span').textContent = I18N.t('tl.no_data');
+  });
 });
 
 async function loadConnectionsCount() {

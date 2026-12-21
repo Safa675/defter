@@ -41,6 +41,119 @@ FACETS = ("origin", "kind", "topic")
 LINKED_NOTES = 5
 IS_LOG = "(COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'distillations/%' OR COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'log/%')"
 IS_FILE = "COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'files/%'"
+HARNESS_RE = re.compile(r"^[a-z0-9._-]{1,80}$")
+HARNESS_SQL = (
+    "COALESCE("
+    "NULLIF(lower(json_extract(e.payload, '$.harness')), ''), "
+    "CASE "
+    "WHEN json_extract(e.payload, '$.archive_path') LIKE 'conversations/%/%' "
+    "THEN lower(substr(substr(json_extract(e.payload, '$.archive_path'), 15), 1, "
+    "instr(substr(json_extract(e.payload, '$.archive_path'), 15), '/') - 1)) "
+    "WHEN json_extract(e.payload, '$.archive_path') LIKE 'legacy/%' THEN 'legacy' "
+    "WHEN json_extract(e.payload, '$.brain_ref') LIKE 'session:%:%' "
+    "AND lower(substr(json_extract(e.payload, '$.brain_ref'), 9, "
+    "instr(substr(json_extract(e.payload, '$.brain_ref'), 9), ':') - 1)) NOT IN ('archive', 'legacy') "
+    "THEN lower(substr(json_extract(e.payload, '$.brain_ref'), 9, "
+    "instr(substr(json_extract(e.payload, '$.brain_ref'), 9), ':') - 1)) "
+    "ELSE 'other' END)"
+)
+DISTILLED_CTE = (
+    "WITH dist AS ("
+    "SELECT json_extract(payload, '$.source_conversation') AS path, count(*) AS cnt "
+    "FROM event WHERE kind = 'brain_note' "
+    "AND (COALESCE(json_extract(payload, '$.note_path'), '') LIKE 'distillations/%' "
+    "OR COALESCE(json_extract(payload, '$.note_path'), '') LIKE 'log/%') "
+    "AND json_extract(payload, '$.source_conversation') IS NOT NULL "
+    "GROUP BY path)"
+)
+SELECT_CHAT = (
+    "SELECT e.id, e.kind, e.local_date, e.start_utc, e.tz_offset_min, e.time_quality, "
+    "e.title, e.body, e.payload, e.external_id, s.kind AS source_kind, s.raw_path, "
+    "COALESCE(d.cnt, 0) AS distilled_count "
+    "FROM event e JOIN source s ON s.id=e.source_id "
+    "LEFT JOIN dist d ON d.path = json_extract(e.payload, '$.archive_path')"
+)
+MODERN_TURN = re.compile(r"^\*\*(user|assistant)\*\*(?:\s*·\s*([^\n]+?))?\s*$", re.M)
+LEGACY_TURN = re.compile(r"^\*\*(User|Assistant)\*\*(?:\s*\(([^)]+)\))?:\s*", re.M)
+TOOL_LINE = re.compile(r"^-\s+`([^`]+)`(?:\s+[—–-]\s*(.*))?$")
+
+
+def conversation_harness(payload: dict) -> str:
+    harness = (payload.get("harness") or "").strip().lower()
+    if harness:
+        return harness
+    ap = payload.get("archive_path") or ""
+    if ap.startswith("conversations/"):
+        parts = ap.split("/")
+        if len(parts) >= 3 and parts[1]:
+            return parts[1].lower()
+    if ap.startswith("legacy/"):
+        return "legacy"
+    ref = payload.get("brain_ref") or ""
+    if ref.startswith("session:"):
+        parts = ref.split(":")
+        if len(parts) >= 3 and parts[1] and parts[1].lower() not in ("archive", "legacy"):
+            return parts[1].lower()
+    return "other"
+
+
+def conversation_preview_text(body: str, title: str | None) -> str:
+    """Readable plain-text snippet for browsing conversations when no search query is active."""
+    text = (body or "").lstrip("\n")
+    heading, sep, rest = text.partition("\n")
+    if sep and heading.startswith("# ") and title and heading[2:].strip() == title.strip():
+        text = rest.lstrip("\n")
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if MODERN_TURN.match(line) or TOOL_LINE.match(line):
+            continue
+        line = LEGACY_TURN.sub("", line).strip()
+        if not line:
+            continue
+        line = re.sub(r"^#+\s+", "", line).replace("**", "")
+        lines.append(line)
+        if sum(len(x) for x in lines) >= 320:
+            break
+    return " ".join(lines) or text
+
+
+def parse_conversation_turns(chunk: str, title: str | None, offset: int) -> list[dict] | None:
+    """Split a conversation chunk into structured user/assistant/tools turns when turn markers exist."""
+    text = chunk
+    if offset == 0:
+        stripped = text.lstrip("\n")
+        heading, sep, rest = stripped.partition("\n")
+        if sep and heading.startswith("# ") and title and heading[2:].strip() == title.strip():
+            text = rest.lstrip("\n")
+    matches = list(MODERN_TURN.finditer(text))
+    if not matches:
+        matches = list(LEGACY_TURN.finditer(text))
+    if not matches:
+        return None
+    turns: list[dict] = []
+    leading = text[:matches[0].start()].strip()
+    if leading:
+        turns.append({"role": "continuation", "time": "", "html": NOTE_MARKDOWN.render(leading)})
+    for i, m in enumerate(matches):
+        role = m.group(1).lower()
+        stamp = (m.group(2) or "").strip()
+        end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        content = text[m.end():end_pos].strip()
+        if not content:
+            continue
+        non_empty = [ln.strip() for ln in content.splitlines() if ln.strip()]
+        if role == "assistant" and non_empty and all(TOOL_LINE.match(ln) for ln in non_empty):
+            tool_items = [ln[2:].strip() for ln in non_empty]
+            if turns and turns[-1]["role"] == "tools":
+                turns[-1]["lines"].extend(tool_items)
+            else:
+                turns.append({"role": "tools", "time": stamp, "lines": tool_items})
+            continue
+        turns.append({"role": role, "time": stamp, "html": NOTE_MARKDOWN.render(content)})
+    return turns or None
 
 
 def search_terms(query: str) -> list[str]:
@@ -126,6 +239,12 @@ def summary(row: sqlite3.Row) -> dict:
         item.update({key: payload.get(key) for key in ("pinned", "archived", "imported_day", "has_edit_date")})
     if row["kind"] == "brain_note":
         item.update({key: payload.get(key) for key in ("note_origin", "note_kind", "topic")})
+    if row["kind"] in SOURCES["chat"]:
+        item["harness"] = conversation_harness(payload)
+        if payload.get("model"):
+            item["model"] = payload["model"]
+        if "distilled_count" in row.keys():
+            item["distilled_count"] = int(row["distilled_count"] or 0)
     return item
 
 
@@ -151,15 +270,112 @@ def find_notes(conn: sqlite3.Connection, query: str, source: str, view: str, pag
             raise ValueError("note filter")
     result = _find(conn, query, NOTE_SOURCES[source], page, note_view=view, filters=filters)
     terms = search_terms(query)
-    if view == "log" and page == 0 and (terms or not query.strip()):
+    if page == 0 and (terms or not query.strip()):
         kinds = NOTE_SOURCES[source]
-        result["facets"] = facets(conn, kinds, terms, filters)
-        join, where, args = _where(kinds, terms, "log", filters)
+        join, where, args = _where(kinds, terms, view, filters)
         result["total"] = conn.execute(f"SELECT count(*) FROM event e{join} WHERE {' AND '.join(where)}",
                                        args).fetchone()[0]
+        if view == "log":
+            result["facets"] = facets(conn, kinds, terms, filters)
     if "conversation" in filters:
         result["conversation"] = conversation_for(conn, filters["conversation"])
     return result
+
+
+def _chat_where(terms, harness: str, distilled: str, start: str, end: str):
+    kinds = SOURCES["chat"]
+    where = [f"e.kind IN ({','.join('?' for _ in kinds)})"]
+    args: list = list(kinds)
+    join = ""
+    if terms:
+        join = " JOIN event_fts ON event_fts.rowid=e.id"
+        where.append("event_fts MATCH ?")
+        args.append(fts_query(" ".join(terms)))
+    if harness:
+        where.append(f"{HARNESS_SQL} = ?")
+        args.append(harness)
+    if distilled == "yes":
+        where.append("COALESCE(d.cnt, 0) > 0")
+    elif distilled == "no":
+        where.append("COALESCE(d.cnt, 0) = 0")
+    for day, operator in ((start, ">="), (end, "<=")):
+        if day:
+            where.append(f"e.local_date {operator} ?")
+            args.append(day)
+    return join, where, args
+
+
+def find_conversations(conn: sqlite3.Connection, query: str = "", harness: str = "all",
+                       distilled: str = "all", start: str = "", end: str = "", page: int = 0) -> dict:
+    """List or search AI conversations, newest first, with harness and distilled-status filters."""
+    if page < 0 or page > 100000:
+        raise ValueError("page")
+    for day in (start, end):
+        if day and dt.date.fromisoformat(day).isoformat() != day:
+            raise ValueError("date")
+    if start and end and start > end:
+        raise ValueError("search filters")
+    harness_val = "" if harness in ("", "all") else harness.strip().lower()
+    if harness_val and not HARNESS_RE.match(harness_val):
+        raise ValueError("harness")
+    distilled_val = "" if distilled in ("", "all") else distilled.strip().lower()
+    if distilled_val not in ("", "yes", "no"):
+        raise ValueError("distilled")
+    terms = search_terms(query)
+    if not terms and query.strip():
+        empty = {"results": [], "next": None}
+        if page == 0:
+            empty["total"] = 0
+            empty["facets"] = {"harness": [], "distilled": []}
+        return empty
+    join, where, args = _chat_where(terms, harness_val, distilled_val, start, end)
+    sort = "e.local_date DESC, e.start_utc DESC, e.id DESC"
+    rows = conn.execute(
+        f"{DISTILLED_CTE} {SELECT_CHAT}{join} WHERE {' AND '.join(where)} ORDER BY {sort} LIMIT ? OFFSET ?",
+        (*args, PAGE_SIZE + 1, page * PAGE_SIZE),
+    ).fetchall()
+    results = []
+    for row in rows[:PAGE_SIZE]:
+        item = summary(row)
+        raw_body = row["body"] or ""
+        if terms:
+            text = raw_body
+            hit = match_span(text, terms)
+            if hit is None:
+                title = item.get("title") or ""
+                if (title_hit := match_span(title, terms)) is not None:
+                    text, hit = title, title_hit
+        else:
+            text = conversation_preview_text(raw_body, item.get("title"))
+            hit = None
+        results.append({**item, "preview": excerpt(text, hit)})
+    out = {"results": results, "next": page + 1 if len(rows) > PAGE_SIZE else None}
+    if page == 0:
+        out["total"] = conn.execute(
+            f"{DISTILLED_CTE} SELECT count(*) FROM event e "
+            f"LEFT JOIN dist d ON d.path = json_extract(e.payload, '$.archive_path'){join} "
+            f"WHERE {' AND '.join(where)}",
+            args,
+        ).fetchone()[0]
+        h_join, h_where, h_args = _chat_where(terms, "", distilled_val, start, end)
+        h_rows = conn.execute(
+            f"{DISTILLED_CTE} SELECT {HARNESS_SQL} AS value, count(*) FROM event e "
+            f"LEFT JOIN dist d ON d.path = json_extract(e.payload, '$.archive_path'){h_join} "
+            f"WHERE {' AND '.join(h_where)} GROUP BY value ORDER BY count(*) DESC, value",
+            h_args,
+        ).fetchall()
+        d_join, d_where, d_args = _chat_where(terms, harness_val, "", start, end)
+        d_rows = conn.execute(
+            f"{DISTILLED_CTE} SELECT CASE WHEN COALESCE(d.cnt, 0) > 0 THEN 'yes' ELSE 'no' END AS value, count(*) "
+            f"FROM event e LEFT JOIN dist d ON d.path = json_extract(e.payload, '$.archive_path'){d_join} "
+            f"WHERE {' AND '.join(d_where)} GROUP BY value",
+            d_args,
+        ).fetchall()
+        out["facets"] = {
+            "harness": [{"value": v, "count": c} for v, c in h_rows],
+            "distilled": [{"value": v, "count": c} for v, c in d_rows],
+        }
+    return out
 
 
 def _where(kinds, terms, note_view, filters, start="", end=""):
@@ -291,8 +507,12 @@ def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: 
         if payload.get("source_conversation"):
             item["source_conversation"] = {"path": payload["source_conversation"],
                                            "record": conversation_for(conn, payload["source_conversation"])}
-    elif row["kind"] == "brain_conversation" and payload.get("archive_path"):
-        item["distilled_notes"] = distilled_from(conn, payload["archive_path"])
+    elif row["kind"] in SOURCES["chat"]:
+        if payload.get("archive_path"):
+            item["distilled_notes"] = distilled_from(conn, payload["archive_path"])
+        turns = parse_conversation_turns(body[offset:end], row["title"], offset)
+        if turns:
+            item["turns"] = turns
     elif row["kind"] == "keep_note":
         item["labels"] = payload.get("labels", [])
         item["items"] = payload.get("items", [])

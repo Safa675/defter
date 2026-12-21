@@ -1,15 +1,13 @@
 'use strict';
 
 const loadBloodPressure = (() => {
-  const bands = { normal: 'Normal', elevated: 'Yükselmiş', stage_1: 'Evre 1', stage_2: 'Evre 2' };
   const bandSource = 'https://professional.heart.org/en/science-news/2025-high-blood-pressure-guideline/top-things-to-know';
-  const number = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
-  const shortDate = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const format = value => value == null ? '—' : number.format(value);
+  const tr = (k, v) => I18N.t(k, v);
+  const format = value => value == null ? '—' : I18N.fmtNum(value, 1);
   const pressure = row => row.systolic == null ? '—' : format(row.systolic) + ' / ' + format(row.diastolic);
-  const pulse = row => row.pulse == null ? 'Nabız —' : 'Nabız ' + format(row.pulse) + ' bpm';
+  const pulse = row => row.pulse == null ? `${tr('bp.pulse')} —` : `${tr('bp.pulse')} ${format(row.pulse)} bpm`;
   const status = $('#bp-status'), content = $('#bp-content'), retry = $('#bp-retry'), plot = $('#bp-plot');
-  let request, days = [];
+  let request, cache = null, days = [];
 
   function card(title, row, detail) {
     return `<section class="bp-card">
@@ -43,10 +41,10 @@ const loadBloodPressure = (() => {
       ? [first, first + Math.floor((last - first) / DAY / 2) * DAY, last] : [first, last];
     const labels = ticks.map((time, i) => {
       const anchor = ticks.length === 1 || i === 1 && ticks.length === 3 ? 'middle' : i === 0 ? 'start' : 'end';
-      return `<text x="${x(time)}" y="201" text-anchor="${anchor}">${shortDate.format(time)}</text>`;
+      return `<text x="${x(time)}" y="201" text-anchor="${anchor}">${I18N.fmtShortDate(time)}</text>`;
     }).join('');
     plot.innerHTML = `<svg viewBox="0 0 ${width} 210" role="img"
-      aria-label="Sistolik ve diyastolik günlük ortalamaların zaman içindeki değişimi">
+      aria-label="${esc(tr('bp.chart_title'))}">
       ${references}<line class="macro-grid" x1="${left}" x2="${right}" y1="${bottom}" y2="${bottom}"/>
       ${lines}${labels}</svg>`;
   }
@@ -55,24 +53,47 @@ const loadBloodPressure = (() => {
     return data.days.slice().reverse().map((day, index) => {
       const sessions = day.sessions.map(session => {
         const { first_reading, count, start_time, end_time } = session;
-        const time = start_time ? (start_time === end_time ? start_time : start_time + '–' + end_time) : 'Saat belirtilmemiş';
+        const time = start_time ? (start_time === end_time ? start_time : start_time + '–' + end_time) : tr('bp.no_time');
         const rows = data.readings.slice(first_reading, first_reading + count).map(row => `<tr>
           <td>${esc(row.time || '—')}</td><td>${pressure(row)}</td><td>${format(row.pulse)}</td>
           <td>${[row.arm, row.posture, row.note].filter(Boolean).map(esc).join(' · ') || '—'}</td>
         </tr>`).join('');
         return `<tbody>
-          <tr class="bp-session"><th scope="rowgroup" colspan="4">${esc(time)} · Oturum ort. ${pressure(session)} mmHg · ${pulse(session)}</th></tr>
+          <tr class="bp-session"><th scope="rowgroup" colspan="4">${esc(time)} · ${tr('bp.session_avg')} ${pressure(session)} mmHg · ${pulse(session)}</th></tr>
           ${rows}
         </tbody>`;
       }).join('');
       return `<details class="bp-day"${index === 0 ? ' open' : ''}>
-        <summary><strong>${fmtD(day.date)}</strong><span>${day.count} ölçüm · Gün ort. ${pressure(day)} mmHg · ${pulse(day)}</span></summary>
-        <div class="macro-table-wrap"><table class="macro-table bp-table" aria-label="${fmtD(day.date)} ölçümleri">
-          <thead><tr><th scope="col">Saat</th><th scope="col">SYS / DIA</th><th scope="col">Nabız</th><th scope="col">Not</th></tr></thead>
+        <summary><strong>${fmtD(day.date)}</strong><span>${tr('bp.readings_n', { n: day.count })} · ${tr('bp.day_avg')} ${pressure(day)} mmHg · ${pulse(day)}</span></summary>
+        <div class="macro-table-wrap"><table class="macro-table bp-table" aria-label="${fmtD(day.date)}">
+          <thead><tr><th scope="col">${tr('bp.col.time')}</th><th scope="col">SYS / DIA</th><th scope="col">${tr('bp.pulse')}</th><th scope="col">${tr('bp.col.note')}</th></tr></thead>
           ${sessions}
         </table></div>
       </details>`;
     }).join('');
+  }
+
+  function render() {
+    if (!cache) return;
+    const latest = cache.readings.at(-1);
+    if (!latest) {
+      content.hidden = true;
+      status.hidden = false;
+      status.textContent = tr('bp.empty');
+      return;
+    }
+    days = cache.days;
+    const bandLabel = tr('bp.band.' + cache.reference_band);
+    const badge = `<span class="bp-band bp-band-${esc(cache.reference_band)}">${esc(bandLabel)}</span>`;
+    $('#bp-cards').innerHTML = card(tr('bp.latest'), latest,
+      `<p class="muted">${fmtD(latest.date)} ${esc(latest.time || '')}</p>
+       <a class="bp-reference" href="${bandSource}" target="_blank" rel="noreferrer">${badge} <span>${tr('bp.aha_ref')}</span></a>`) +
+      [[7, cache.rolling['7d']], [30, cache.rolling['30d']]].map(([n, row]) =>
+        card(tr('bp.avg_n', { n }), row, `<p class="muted">${tr('bp.readings_n', { n: row.count })}</p>`)).join('');
+    $('#bp-history').innerHTML = history(cache);
+    content.hidden = false;
+    status.hidden = true;
+    chart();
   }
 
   async function load() {
@@ -80,34 +101,21 @@ const loadBloodPressure = (() => {
     const current = request = new AbortController();
     retry.hidden = content.hidden = true;
     status.hidden = false;
-    status.textContent = 'Tansiyon kayıtları yükleniyor…';
+    status.textContent = tr('bp.loading');
     try {
       const data = await api('/api/bp', { signal: current.signal });
       if (current.signal.aborted) return;
-      const latest = data.readings.at(-1);
-      if (!latest) {
-        status.textContent = 'Henüz tansiyon ölçümü kaydedilmemiş.';
-        return;
-      }
-      days = data.days;
-      const badge = `<span class="bp-band bp-band-${esc(data.reference_band)}">${esc(bands[data.reference_band])}</span>`;
-      $('#bp-cards').innerHTML = card('Son ölçüm', latest,
-        `<p class="muted">${fmtD(latest.date)} ${esc(latest.time || '')}</p>
-         <a class="bp-reference" href="${bandSource}" target="_blank" rel="noreferrer" aria-label="AHA tansiyon referans aralıkları">${badge} <span>AHA referansı</span></a>`) +
-        [[7, data.rolling['7d']], [30, data.rolling['30d']]].map(([n, row]) =>
-          card(n + ' günlük ortalama', row, `<p class="muted">${row.count} ölçüm</p>`)).join('');
-      $('#bp-history').innerHTML = history(data);
-      content.hidden = false;
-      status.hidden = true;
-      chart();
+      cache = data;
+      render();
     } catch (error) {
       if (current.signal.aborted) return;
-      status.textContent = 'Tansiyon kayıtları yüklenemedi.';
+      status.textContent = tr('bp.error');
       retry.hidden = false;
     }
   }
 
   retry.addEventListener('click', load);
   new ResizeObserver(chart).observe(plot);
+  window.addEventListener('defter:lang', () => { if (cache) render(); });
   return load;
 })();

@@ -24,7 +24,7 @@ from pathlib import Path
 
 COOKIE = "__Host-cfv_session"
 SESSION_DAYS = 30
-MIN_LEN = 16
+MIN_LEN = 12
 SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 # deneme sınırı (nginx limit_req + fail2ban'e ek ikinci katman)
 IP_FAILS, IP_WINDOW, IP_LOCK = 5, 15 * 60, 15 * 60
@@ -180,19 +180,24 @@ class Auth:
 
 def set_password_cli() -> int:
     if not sys.stdin.isatty():
-        print("Terminalde çalıştır (şifre getpass ile sorulur, argüman/pipe kabul edilmez).", file=sys.stderr)
+        print("HATA: Terminalde çalıştır (şifre getpass ile sorulur, argüman/pipe kabul edilmez).",
+              file=sys.stderr, flush=True)
         return 2
     a = Auth()
     pw = getpass.getpass(f"Yeni şifre (en az {MIN_LEN} karakter): ")
+    if len(pw) < MIN_LEN:
+        print(f"HATA: şifre en az {MIN_LEN} karakter olmalı (girilen: {len(pw)}) — şifre değişmedi.",
+              file=sys.stderr, flush=True)
+        return 1
     if pw != getpass.getpass("Tekrar: "):
-        print("Eşleşmedi, değişmedi.", file=sys.stderr)
+        print("HATA: Eşleşmedi — şifre değişmedi.", file=sys.stderr, flush=True)
         return 1
     try:
         a.set_password(pw)
     except ValueError as e:
-        print(e, file=sys.stderr)
+        print(f"HATA: {e} — şifre değişmedi.", file=sys.stderr, flush=True)
         return 1
-    print(f"Tamam: hash {a.pw_file} dosyasında; eski oturumlar kapatıldı.")
+    print(f"Tamam: hash {a.pw_file} dosyasında; eski oturumlar kapatıldı.", flush=True)
     return 0
 
 

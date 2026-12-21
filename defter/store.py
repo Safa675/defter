@@ -94,8 +94,8 @@ def ingest_archive(conn, folder: Path, source_name: str):
             identity, "brain_conversation", when,
             title=redact(meta["title"])[0], body=redact(body)[0],
             tz_offset_min=int(when.utcoffset().total_seconds() / 60),
-            payload={"brain_ref": f"session:{source_name}:{identity}", "source_file": str(path.resolve()),
-                     "archive_path": archive_path(folder, path),
+            payload={"brain_ref": f"session:{source_name}:{identity}", "harness": harness,
+                     "source_file": str(path.resolve()), "archive_path": archive_path(folder, path),
                      **({"model": meta["model"]} if meta.get("model") else {})},
         )
 
