@@ -231,6 +231,15 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .fitness-scale-value { fill: var(--series); opacity: .85; }
 .fitness-scale-marker { stroke: var(--series); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .fitness-scale-caption { color: var(--muted); font-size: 12px; }
+.fitness-macro-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.fitness-macro-box { min-width: 0; padding: 10px 12px; border-radius: 9px; background: var(--bg);
+  border: 1px solid var(--line); }
+.fitness-macro-box.fitness-carbs { border-left: 3px solid var(--accent); }
+.fitness-macro-box.fitness-fat { border-left: 3px solid var(--note); }
+.fitness-macro-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.fitness-macro-top span { font-size: 13px; color: var(--text); }
+.fitness-macro-top strong { font-size: 23px; line-height: 1.15; font-weight: 640; font-variant-numeric: tabular-nums; }
+.fitness-macro-box .fitness-scale-caption { margin-top: 4px; }
 .fitness-meal-head { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between;
   gap: 3px 8px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
 .fitness-meal-head h3 { margin: 0; font-size: 14px; font-weight: 640; }
@@ -266,6 +275,7 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .fitness-range-stat span { display: block; color: var(--muted); font-size: 11.5px; }
 .fitness-range-stat strong { display: block; margin-top: 2px; font-size: 14.5px; font-weight: 630;
   font-variant-numeric: tabular-nums; }
+.fitness-range-stat.fitness-range-macro strong { font-size: 23px; line-height: 1.15; font-weight: 640; }
 .fitness-range-stat strong.range-ok { color: var(--ok); }
 .fitness-range-stat strong.range-over { color: var(--calendar); }
 .fitness-range-meta { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }

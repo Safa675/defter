@@ -264,6 +264,27 @@ const loadMacros = (() => {
     return `${sign}${fmtKg(Math.abs(kgPerWeek))} ${u}`;
   }
 
+  function macroRow(day) {
+    const kcal = day?.kcal || 0;
+    const share = (g, mult) => {
+      if (g == null) return tr('macro.no_value');
+      const k = Math.round(g * mult);
+      const pct = kcal > 0 ? Math.round((g * mult / kcal) * 100) : null;
+      const pctText = pct == null ? null : (I18N.getLang() === 'tr' ? `%${pct}` : `${pct}%`);
+      return pctText != null ? `${fmt(k)} kcal · ${pctText}` : `${fmt(k)} kcal`;
+    };
+    return `<div class="fitness-macro-pair">
+      <div class="fitness-macro-box fitness-carbs">
+        <div class="fitness-macro-top"><span>${tr('macro.carbs')}</span><strong>${amount(day?.carbs_g, 'g')}</strong></div>
+        <div class="fitness-scale-caption">${share(day?.carbs_g, 4)}</div>
+      </div>
+      <div class="fitness-macro-box fitness-fat">
+        <div class="fitness-macro-top"><span>${tr('macro.fat')}</span><strong>${amount(day?.fat_g, 'g')}</strong></div>
+        <div class="fitness-scale-caption">${share(day?.fat_g, 9)}</div>
+      </div>
+    </div>`;
+  }
+
   function renderDay() {
     const day = byDay.get(selectedDay);
     const t = data.targets;
@@ -271,11 +292,12 @@ const loadMacros = (() => {
     clearRangeButton.hidden = true;
     todayButton.hidden = isToday && month === selectedDay.slice(0, 7);
     $('#fitness-day-title').textContent = isToday ? `${tr('macro.today')} · ${fmtD(selectedDay)}` : fmtD(selectedDay);
-    const totals = t ? targetScale(tr('macro.energy'), day?.kcal, t.kcal_min, t.kcal_max, 'kcal', 'energy', t.maintenance_kcal) +
+    const totals = (t ? targetScale(tr('macro.energy'), day?.kcal, t.kcal_min, t.kcal_max, 'kcal', 'energy', t.maintenance_kcal) +
       targetScale(tr('macro.protein'), day?.protein_g, t.protein_min_g, t.protein_max_g, 'g', 'protein') :
-      day ? `<p>${amount(day.kcal, 'kcal')} · ${tr('macro.protein')} ${amount(day.protein_g, 'g')}</p>` : '';
+      day ? `<p>${amount(day.kcal, 'kcal')} · ${tr('macro.protein')} ${amount(day.protein_g, 'g')}</p>` : '') +
+      macroRow(day);
     const mealBlock = day ? `<div class="fitness-meal-head"><h3>${tr('macro.meals')}</h3>
-      <span>${tr('macro.carbs')} ${amount(day.carbs_g, 'g')} · ${tr('macro.fat')} ${amount(day.fat_g, 'g')}${day.closed ? '' : ' · ' + tr('macro.open')}</span></div>
+      ${day.closed ? '' : `<span>${tr('macro.open')}</span>`}</div>
       ${detail(day)}` : `<p class="muted fitness-empty">${tr('macro.no_day')}</p>`;
     $('#fitness-day-detail').innerHTML = totals + mealBlock;
   }
@@ -308,8 +330,8 @@ const loadMacros = (() => {
       : '—';
     const paceClass = r.impliedKgPerWeek == null ? '' : r.impliedKgPerWeek > 0.005 ? 'range-ok' : r.impliedKgPerWeek < -0.005 ? 'range-over' : '';
     const statCards = `<div class="fitness-range-stats">
-      <div class="fitness-range-stat"><span>${tr('macro.avg_carbs')}${r.stats.carbs_g.count !== r.loggedDays ? ` (${tr('macro.days_unit', { n: r.stats.carbs_g.count })})` : ''}</span><strong>${amount(avgC, 'g')}</strong></div>
-      <div class="fitness-range-stat"><span>${tr('macro.avg_fat')}${r.stats.fat_g.count !== r.loggedDays ? ` (${tr('macro.days_unit', { n: r.stats.fat_g.count })})` : ''}</span><strong>${amount(avgF, 'g')}</strong></div>
+      <div class="fitness-range-stat fitness-range-macro"><span>${tr('macro.avg_carbs')}${r.stats.carbs_g.count !== r.loggedDays ? ` (${tr('macro.days_unit', { n: r.stats.carbs_g.count })})` : ''}</span><strong>${amount(avgC, 'g')}</strong></div>
+      <div class="fitness-range-stat fitness-range-macro"><span>${tr('macro.avg_fat')}${r.stats.fat_g.count !== r.loggedDays ? ` (${tr('macro.days_unit', { n: r.stats.fat_g.count })})` : ''}</span><strong>${amount(avgF, 'g')}</strong></div>
       <div class="fitness-range-stat"><span>${tr('macro.min_max')}</span><strong>${rangeSpanText}</strong></div>
       <div class="fitness-range-stat"><span>${tr('macro.pace', { maint: t ? fmt(t.maintenance_kcal) : '—' })}</span><strong class="${paceClass}">${paceText(r.impliedKgPerWeek)}</strong></div>
     </div>`;
