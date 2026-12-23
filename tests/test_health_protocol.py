@@ -23,11 +23,19 @@ def test_health_reads_labs_clinical_and_rejects_traversal(tmp_path, monkeypatch)
         w.writerow(["2026-02-11", "cbc_iron", "Ferritin", "72.22", "µg/L", "30", "400", "", "Rize AHB", "lab-2026.pdf", ""])
         w.writerow(["2026-10-14", "cbc_iron", "Ferritin", "37.6", "µg/L", "24", "330", "", "Narlıdere", "lab-2026.pdf", "down"])
         w.writerow(["2026-10-14", "metabolic_kidney", "Uric Acid", "8.33", "mg/dL", "3.5", "7.2", "H", "Narlıdere", "lab-2026.pdf", ""])
+        w.writerow(["2026-10-14", "micronutrients", "Magnesium", "1.75", "mg/dL", "1.8", "2.6", "", "Narlıdere", "lab-2026.pdf", "unflagged low"])
 
     clinical = {
         "updated": "2026-12-23",
         "conditions": [{"id": "varicocele", "name_en": "Left Varicocele", "status": "active"}],
-        "spermiograms": [{"date": "2026-11-25", "metrics": [{"name_en": "Volume", "value": "6.5"}]}],
+        "spermiograms": [{
+            "date": "2026-11-25",
+            "metrics": [
+                {"name_en": "Volume", "value": "6.5", "ref": "> 1.4", "flag": ""},
+                {"name_en": "Vitality", "value": "44.2", "ref": "≥ 54%", "flag": ""},
+                {"name_en": "pH", "value": "7.0", "ref": "7.2–8.0", "flag": ""},
+            ],
+        }],
         "imaging": [{"date": "2025-06-13", "title_en": "PA Chest", "pdf": "lab-2026.pdf"}],
         "vaccines": [],
         "watch_items": [],
@@ -40,15 +48,17 @@ def test_health_reads_labs_clinical_and_rejects_traversal(tmp_path, monkeypatch)
     assert data["conditions"][0]["id"] == "varicocele"
     assert len(data["draws"]) == 2
     assert data["draws"][0]["date"] == "2026-10-14"
-    assert data["draws"][0]["flagged"] == 1
+    assert data["draws"][0]["flagged"] == 2
     assert data["draws"][0]["pdf"] == "lab-2026.pdf"
 
     panels = {p["id"]: p["markers"] for p in data["panels"]}
     ferritin = panels["cbc_iron"][0]
     assert ferritin["delta"] == pytest.approx(-34.62)
     assert len(ferritin["points"]) == 2
-    assert len(data["flagged_latest"]) == 1
-    assert data["flagged_latest"][0]["marker"] == "Uric Acid"
+    assert len(data["flagged_latest"]) == 2
+    assert {x["marker"]: x["flag"] for x in data["flagged_latest"]} == {"Uric Acid": "H", "Magnesium": "L"}
+    sperm_flags = {m["name_en"]: m["flag"] for m in data["spermiograms"][0]["metrics"]}
+    assert sperm_flags == {"Volume": "", "Vitality": "L", "pH": "L"}
     assert data["imaging"][0]["pdf"] == "lab-2026.pdf"
 
     # Safe file read & path traversal rejection

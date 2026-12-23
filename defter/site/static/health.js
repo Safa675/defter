@@ -28,10 +28,25 @@ const loadHealth = (() => {
     return '—';
   }
 
+  function normFlag(flag) {
+    return String(flag || '').trim().toUpperCase();
+  }
+
+  function pointFlag(p) {
+    const f = normFlag(p && p.flag);
+    if (f) return f;
+    if (p && p.num != null) {
+      if (p.ref_high != null && p.num > p.ref_high) return 'H';
+      if (p.ref_low != null && p.num < p.ref_low) return 'L';
+    }
+    return '';
+  }
+
   function flagBadge(flag) {
-    if (!flag) return '';
-    const cls = flag === 'H' || flag === 'POS' ? 'flag-high' : 'flag-low';
-    return `<span class="health-flag ${cls}">${esc(flag)}</span>`;
+    const f = normFlag(flag);
+    if (!f) return '';
+    const cls = f === 'H' || f === 'POS' ? 'flag-high' : 'flag-low';
+    return `<span class="health-flag ${cls}">${esc(f)}</span>`;
   }
 
   function signedDelta(delta, unit) {
@@ -50,7 +65,10 @@ const loadHealth = (() => {
     const x = p => t0 === t1 ? 50 : 4 + 92 * (toT(p.date) - t0) / (t1 - t0);
     const y = p => hi === lo ? 10 : 17 - 14 * (p.num - lo) / (hi - lo);
     const poly = pts.map(p => `${x(p).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
-    const dots = pts.map(p => `<circle cx="${x(p).toFixed(1)}" cy="${y(p).toFixed(1)}" r="${p.flag ? 2.5 : 1.7}" class="${p.flag ? 'spark-flag' : ''}"><title>${esc(fmtD(p.date) + ' · ' + p.value + (p.unit ? ' ' + p.unit : ''))}</title></circle>`).join('');
+    const dots = pts.map(p => {
+      const fl = pointFlag(p);
+      return `<circle cx="${x(p).toFixed(1)}" cy="${y(p).toFixed(1)}" r="${fl ? 2.5 : 1.7}" class="${fl ? 'spark-flag' : ''}"><title>${esc(fmtD(p.date) + ' · ' + p.value + (p.unit ? ' ' + p.unit : ''))}</title></circle>`;
+    }).join('');
     return `<svg class="health-spark" viewBox="0 0 100 20" aria-hidden="true"><polyline points="${poly}"/>${dots}</svg>`;
   }
 
@@ -83,13 +101,17 @@ const loadHealth = (() => {
       band = `<line class="macro-maintenance" x1="${left}" x2="${right}" y1="${y(refHigh)}" y2="${y(refHigh)}"/>`;
     }
     const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(toT(p.date)).toFixed(1)} ${y(p.num).toFixed(1)}`).join(' ');
-    const dots = pts.map(p => `<circle class="${p.flag ? 'health-dot-flag' : ''}" cx="${x(toT(p.date)).toFixed(1)}" cy="${y(p.num).toFixed(1)}" r="${p.flag ? 3.8 : 3}"><title>${esc(fmtD(p.date) + ' · ' + p.value + (m.unit ? ' ' + m.unit : '') + (p.flag ? ' (' + p.flag + ')' : ''))}</title></circle>`).join('');
+    const dots = pts.map(p => {
+      const fl = pointFlag(p);
+      return `<circle class="${fl ? 'health-dot-flag' : ''}" cx="${x(toT(p.date)).toFixed(1)}" cy="${y(p.num).toFixed(1)}" r="${fl ? 3.8 : 3}"><title>${esc(fmtD(p.date) + ' · ' + p.value + (m.unit ? ' ' + m.unit : '') + (fl ? ' (' + fl + ')' : ''))}</title></circle>`;
+    }).join('');
+    const latestFlag = pointFlag(latest);
     const labels = `<text x="${left}" y="138" text-anchor="start">${esc(pts[0].date.slice(0, 7))}</text>
       <text x="${right}" y="138" text-anchor="end">${esc(pts.at(-1).date.slice(0, 7))}</text>`;
-    return `<section class="macro-chart health-trend-card">
+    return `<section class="macro-chart health-trend-card${latestFlag ? ' health-trend-flagged' : ''}">
       <div class="macro-chart-head">
         <h2>${esc(m.marker)}</h2>
-        <span>${fmtD(latest.date)} <strong>${esc(latest.value)}${m.unit ? ' ' + esc(m.unit) : ''}</strong> ${flagBadge(latest.flag)}</span>
+        <span>${fmtD(latest.date)} <strong${latestFlag ? ' class="health-val-flag"' : ''}>${esc(latest.value)}${m.unit ? ' ' + esc(m.unit) : ''}</strong> ${flagBadge(latestFlag)}</span>
       </div>
       <svg viewBox="0 0 470 146" role="img" aria-label="${esc(m.marker)}">
         ${grid}${band}<path class="macro-series" d="${path}"/>${dots}${labels}
@@ -177,33 +199,42 @@ const loadHealth = (() => {
     const el = $('#health-panels-block');
     const panels = data.panels || [];
     if (!panels.length) { el.innerHTML = ''; return; }
+    const flaggedCount = panels.reduce((n, p) => n + p.markers.filter(m => Boolean(pointFlag(m.latest))).length, 0);
+    if (activePanel === 'flagged' && flaggedCount === 0) activePanel = 'all';
     const pills = `<div class="health-pills" role="group" aria-label="Lab panels">
       <button type="button" data-lab-panel="all" class="${activePanel === 'all' ? 'on' : ''}">${tr('health.all_panels')}</button>
+      ${flaggedCount ? `<button type="button" data-lab-panel="flagged" class="health-pill-flagged${activePanel === 'flagged' ? ' on' : ''}">${tr('health.flagged_only')} <small>${flaggedCount}</small></button>` : ''}
       ${panels.map(p => `<button type="button" data-lab-panel="${esc(p.id)}" class="${activePanel === p.id ? 'on' : ''}">${esc(tr('health.panel.' + p.id))} <small>${p.markers.length}</small></button>`).join('')}
     </div>`;
 
-    const shown = activePanel === 'all' ? panels : panels.filter(p => p.id === activePanel);
+    const shown = activePanel === 'flagged'
+      ? panels.map(p => ({ ...p, markers: p.markers.filter(m => Boolean(pointFlag(m.latest))) })).filter(p => p.markers.length)
+      : (activePanel === 'all' ? panels : panels.filter(p => p.id === activePanel));
     const tables = shown.map(p => {
       const rows = p.markers.map(m => {
         const id = `${p.id}:${m.marker}`;
         const open = expandedMarkers.has(id);
         const l = m.latest;
-        const mainRow = `<tr class="health-marker-row${open ? ' open' : ''}" data-marker-id="${esc(id)}">
+        const fl = pointFlag(l);
+        const mainRow = `<tr class="health-marker-row${fl ? ' health-row-flagged' : ''}${open ? ' open' : ''}" data-marker-id="${esc(id)}">
           <th scope="row">${esc(m.marker)}${m.unit ? ` <small class="muted">${esc(m.unit)}</small>` : ''}</th>
-          <td><strong>${esc(l.value)}</strong> ${flagBadge(l.flag)}<br><small class="muted">${fmtD(l.date)}</small></td>
+          <td><strong${fl ? ' class="health-val-flag"' : ''}>${esc(l.value)}</strong> ${flagBadge(fl)}<br><small class="muted">${fmtD(l.date)}</small></td>
           <td>${esc(refText(l))}</td>
           <td>${signedDelta(m.delta, '')}</td>
           <td class="health-spark-cell">${sparkline(m.points)}</td>
         </tr>`;
         if (!open) return mainRow;
-        const histRows = m.points.slice().reverse().map(pt => `<tr>
+        const histRows = m.points.slice().reverse().map(pt => {
+          const pfl = pointFlag(pt);
+          return `<tr${pfl ? ' class="health-row-flagged"' : ''}>
           <td>${fmtD(pt.date)}</td>
-          <td><strong>${esc(pt.value)}</strong>${pt.unit ? ' ' + esc(pt.unit) : ''} ${flagBadge(pt.flag)}</td>
+          <td><strong${pfl ? ' class="health-val-flag"' : ''}>${esc(pt.value)}</strong>${pt.unit ? ' ' + esc(pt.unit) : ''} ${flagBadge(pfl)}</td>
           <td>${esc(refText(pt))}</td>
           <td>${esc(pt.facility || '—')}</td>
           <td>${esc(pt.note || '—')}</td>
           <td>${pdfLink(pt.pdf)}</td>
-        </tr>`).join('');
+        </tr>`;
+        }).join('');
         return mainRow + `<tr class="health-marker-detail"><td colspan="5">
           <div class="health-hist-box">
             <table class="health-hist-table">
@@ -301,12 +332,15 @@ const loadHealth = (() => {
             <th scope="col">${tr('health.col.ref')}</th>
             <th scope="col">${tr('body.col.note')}</th>
           </tr></thead>
-          <tbody>${(s.metrics || []).map(m => `<tr>
+          <tbody>${(s.metrics || []).map(m => {
+            const fl = normFlag(m.flag);
+            return `<tr${fl ? ' class="health-row-flagged"' : ''}>
             <th scope="row">${esc(pick(m, 'name'))}</th>
-            <td><strong>${esc(m.value)}${m.unit ? ' ' + esc(m.unit) : ''}</strong> ${flagBadge(m.flag)}</td>
+            <td><strong${fl ? ' class="health-val-flag"' : ''}>${esc(m.value)}${m.unit ? ' ' + esc(m.unit) : ''}</strong> ${flagBadge(fl)}</td>
             <td>${esc(m.ref || '—')}</td>
             <td class="text-left muted">${esc(m.note || '—')}</td>
-          </tr>`).join('')}</tbody>
+          </tr>`;
+          }).join('')}</tbody>
         </table></div>
       </article>`).join('');
     }

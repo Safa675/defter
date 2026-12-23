@@ -112,7 +112,13 @@ def read_labs(path: Path, files_root: Path) -> tuple[list[dict], list[dict]]:
             unit = (row.get("unit") or "").strip()
             ref_low = _opt_float(row.get("ref_low", ""))
             ref_high = _opt_float(row.get("ref_high", ""))
+            num = _opt_float(val_str)
             flag = (row.get("flag") or "").strip().upper()
+            if not flag and num is not None:
+                if ref_high is not None and num > ref_high:
+                    flag = "H"
+                elif ref_low is not None and num < ref_low:
+                    flag = "L"
             facility = (row.get("facility") or "").strip()
             pdf = (row.get("pdf") or "").strip() or None
             pdf_ok = _file_exists(files_root, pdf)
@@ -121,7 +127,7 @@ def read_labs(path: Path, files_root: Path) -> tuple[list[dict], list[dict]]:
             point = {
                 "date": day,
                 "value": val_str,
-                "num": _opt_float(val_str),
+                "num": num,
                 "unit": unit,
                 "ref_low": ref_low,
                 "ref_high": ref_high,
@@ -187,6 +193,31 @@ def read_labs(path: Path, files_root: Path) -> tuple[list[dict], list[dict]]:
     return draws, panels
 
 
+def _infer_ref_flag(value_raw: str, ref_raw: str) -> str:
+    """Fallback H/L flag when a numeric value falls outside a simple reference string."""
+    val = _opt_float(str(value_raw).replace(",", "."))
+    ref = (ref_raw or "").strip().replace(",", ".").replace("%", "").strip()
+    if val is None or not ref:
+        return ""
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?)\s*[–—-]\s*(-?\d+(?:\.\d+)?)", ref)
+    if m:
+        lo, hi = float(m.group(1)), float(m.group(2))
+        if val < lo:
+            return "L"
+        if val > hi:
+            return "H"
+        return ""
+    m = re.fullmatch(r"(>=|≥|>)\s*(-?\d+(?:\.\d+)?)", ref)
+    if m:
+        op, lo = m.group(1), float(m.group(2))
+        return "L" if (val <= lo if op == ">" else val < lo) else ""
+    m = re.fullmatch(r"(<=|≤|<)\s*(-?\d+(?:\.\d+)?)", ref)
+    if m:
+        op, hi = m.group(1), float(m.group(2))
+        return "H" if (val >= hi if op == "<" else val > hi) else ""
+    return ""
+
+
 def read_clinical(path: Path, files_root: Path) -> dict:
     empty = {
         "updated": "",
@@ -212,10 +243,20 @@ def read_clinical(path: Path, files_root: Path) -> dict:
             "pdf": pdf if _file_exists(files_root, pdf) else None,
         })
 
+    spermiograms = []
+    for sperm in raw.get("spermiograms") or []:
+        metrics = []
+        for metric in sperm.get("metrics") or []:
+            flag = str(metric.get("flag") or "").strip().upper()
+            if not flag:
+                flag = _infer_ref_flag(metric.get("value", ""), metric.get("ref", ""))
+            metrics.append({**metric, "flag": flag})
+        spermiograms.append({**sperm, "metrics": metrics})
+
     return {
         "updated": raw.get("updated", ""),
         "conditions": raw.get("conditions") or [],
-        "spermiograms": raw.get("spermiograms") or [],
+        "spermiograms": spermiograms,
         "imaging": imaging,
         "vaccines": raw.get("vaccines") or [],
         "watch_items": raw.get("watch_items") or [],
