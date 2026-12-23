@@ -190,6 +190,7 @@ def read_labs(path: Path, files_root: Path) -> tuple[list[dict], list[dict]]:
 def read_clinical(path: Path, files_root: Path) -> dict:
     empty = {
         "updated": "",
+        "conditions": [],
         "spermiograms": [],
         "imaging": [],
         "vaccines": [],
@@ -213,6 +214,7 @@ def read_clinical(path: Path, files_root: Path) -> dict:
 
     return {
         "updated": raw.get("updated", ""),
+        "conditions": raw.get("conditions") or [],
         "spermiograms": raw.get("spermiograms") or [],
         "imaging": imaging,
         "vaccines": raw.get("vaccines") or [],

@@ -3,6 +3,7 @@
 const loadHealth = (() => {
   const status = $('#health-status'), retry = $('#health-retry'), content = $('#health-content');
   const clinicalSection = $('#health-clinical');
+  const watchSection = $('#health-watch-section'), vaccinesSection = $('#health-vaccines-section');
   const KEY_TRENDS = [
     ['cbc_iron', 'Ferritin'],
     ['cbc_iron', 'HCT'],
@@ -11,7 +12,7 @@ const loadHealth = (() => {
     ['lipids', 'LDL'],
     ['thyroid', 'TSH'],
   ];
-  let request, cache = null, activePanel = 'all', expandedMarkers = new Set();
+  let request, cache = null, activePanel = 'all', activeCondFilter = 'all', expandedMarkers = new Set();
 
   const tr = (k, v) => I18N.t(k, v);
   const pick = (o, b) => I18N.pick(o, b);
@@ -100,12 +101,59 @@ const loadHealth = (() => {
     </section>`;
   }
 
+  function renderConditions(data) {
+    const el = $('#health-conditions-block');
+    const meta = $('#health-cond-meta');
+    const items = data.conditions || [];
+    if (!items.length) {
+      meta.textContent = '';
+      el.innerHTML = `<p class="muted">${tr('health.cond_empty')}</p>`;
+      return;
+    }
+    const counts = {
+      all: items.length,
+      active: items.filter(c => c.status === 'active').length,
+      watch: items.filter(c => c.status === 'watch').length,
+      resolved: items.filter(c => c.status === 'resolved').length,
+    };
+    meta.textContent = tr('health.cond_summary', { active: counts.active, watch: counts.watch, resolved: counts.resolved });
+    const filters = ['all', 'active', 'watch', 'resolved'].filter(k => k === 'all' || counts[k] > 0);
+    const pills = `<div class="health-pills" role="group" aria-label="${esc(tr('health.cond_title'))}">
+      ${filters.map(k => `<button type="button" data-cond-filter="${k}" class="${activeCondFilter === k ? 'on' : ''}">${esc(tr('health.cond_filter.' + k))} <small>${counts[k]}</small></button>`).join('')}
+    </div>`;
+    const shown = activeCondFilter === 'all' ? items : items.filter(c => c.status === activeCondFilter);
+    const cards = shown.map(c => {
+      const st = c.status || 'active';
+      const cat = c.category || 'other';
+      const action = pick(c, 'action');
+      return `<article class="health-cond-card st-${esc(st)}">
+        <header>
+          <div class="health-img-head">
+            <strong>${esc(pick(c, 'name'))}</strong>
+            ${c.icd10 ? `<span class="health-icd-pill">${esc(c.icd10)}</span>` : ''}
+          </div>
+          <div class="health-img-meta">
+            <span class="health-mod-pill">${esc(tr('health.cond_cat.' + cat))}</span>
+            <span class="proto-pill cond-${esc(st)}">${esc(tr('health.cond_status.' + st))}</span>
+          </div>
+        </header>
+        ${c.since ? `<p class="muted health-img-fac">${tr('health.cond_since', { date: esc(c.since) })}</p>` : ''}
+        <p class="health-img-desc">${esc(pick(c, 'summary'))}</p>
+        ${action ? `<p class="health-cond-action"><span>${tr('health.cond_next')}:</span> ${esc(action)}</p>` : ''}
+      </article>`;
+    }).join('');
+    el.innerHTML = `${pills}<div class="health-cond-grid">${cards}</div>`;
+  }
+
   function renderWatch(data) {
     const el = $('#health-watch-block');
     const items = data.watch_items || [];
     el.hidden = !items.length;
+    watchSection.hidden = !items.length;
     if (!items.length) return;
-    el.innerHTML = `<h3 class="health-subhead">${tr('health.watch_title')}</h3>
+    el.innerHTML = `<div class="macro-section-head">
+        <h2 class="macro-days-title">${tr('health.watch_title')}</h2>
+      </div>
       <div class="health-watch-grid">${items.map(w => `<article class="health-watch-card sev-${esc(w.severity || 'info')}">
         <strong>${esc(pick(w, 'title'))}</strong>
         <p>${esc(pick(w, 'detail'))}</p>
@@ -233,7 +281,7 @@ const loadHealth = (() => {
     const sperms = data.spermiograms || [];
     const imaging = data.imaging || [];
     const vaccines = data.vaccines || [];
-    clinicalSection.hidden = !sperms.length && !imaging.length && !vaccines.length;
+    clinicalSection.hidden = !sperms.length && !imaging.length;
 
     const spermEl = $('#health-sperm-block');
     spermEl.hidden = !sperms.length;
@@ -288,6 +336,7 @@ const loadHealth = (() => {
 
     const vaxEl = $('#health-vaccines-block');
     vaxEl.hidden = !vaccines.length;
+    vaccinesSection.hidden = !vaccines.length;
     if (vaccines.length) {
       vaxEl.innerHTML = `<div class="macro-section-head">
         <h2 class="macro-days-title">${tr('health.vaccines_title')}</h2>
@@ -305,6 +354,11 @@ const loadHealth = (() => {
 
   function render() {
     if (!cache) return;
+    const upd = $('#health-updated');
+    if (upd) {
+      upd.hidden = !cache.updated;
+      upd.textContent = cache.updated ? tr('proto.updated', { date: fmtD(cache.updated) }) : '';
+    }
     const draws = cache.draws || [];
     const meta = $('#health-labs-meta');
     if (draws.length) {
@@ -316,6 +370,7 @@ const loadHealth = (() => {
     } else {
       meta.textContent = '';
     }
+    renderConditions(cache);
     renderWatch(cache);
     renderTrends(cache);
     renderPanels(cache);
@@ -323,6 +378,13 @@ const loadHealth = (() => {
     renderChecklist(cache);
     renderClinical(cache);
   }
+
+  $('#health-conditions-block').addEventListener('click', event => {
+    const pill = event.target.closest('[data-cond-filter]');
+    if (!pill || !cache) return;
+    activeCondFilter = pill.dataset.condFilter;
+    renderConditions(cache);
+  });
 
   $('#health-panels-block').addEventListener('click', event => {
     const pill = event.target.closest('[data-lab-panel]');
@@ -343,15 +405,19 @@ const loadHealth = (() => {
   async function load() {
     request?.abort();
     const current = request = new AbortController();
-    retry.hidden = content.hidden = clinicalSection.hidden = true;
-    status.hidden = false;
-    status.textContent = tr('health.loading');
+    retry.hidden = true;
+    if (!cache) {
+      content.hidden = clinicalSection.hidden = watchSection.hidden = vaccinesSection.hidden = true;
+      status.hidden = false;
+      status.textContent = tr('health.loading');
+    }
     try {
       const data = await api('/api/health', { signal: current.signal });
       if (current.signal.aborted) return;
       cache = data;
-      const hasAny = (data.draws?.length || 0) + (data.spermiograms?.length || 0) + (data.imaging?.length || 0) > 0;
+      const hasAny = (data.draws?.length || 0) + (data.conditions?.length || 0) + (data.spermiograms?.length || 0) + (data.imaging?.length || 0) > 0;
       if (!hasAny) {
+        status.hidden = false;
         status.textContent = tr('health.empty');
         return;
       }
@@ -360,6 +426,7 @@ const loadHealth = (() => {
       status.hidden = true;
     } catch (error) {
       if (current.signal.aborted) return;
+      status.hidden = false;
       status.textContent = tr('health.error');
       retry.hidden = false;
     }

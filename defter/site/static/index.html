@@ -56,6 +56,12 @@
         <span data-i18n="nav.fitness">Fitness</span>
       </span>
     </button>
+    <button data-tab="health">
+      <span class="tab-label">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16.5s-6.5-4.1-6.5-8.5A3.6 3.6 0 0 1 10 5.6 3.6 3.6 0 0 1 16.5 8c0 4.4-6.5 8.5-6.5 8.5Z"/><path d="M10 8v4M8 10h4"/></svg>
+        <span data-i18n="nav.health">Health</span>
+      </span>
+    </button>
     <button data-tab="connections">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="10" r="2.2"/><circle cx="15" cy="5.5" r="2.2"/><circle cx="15" cy="14.5" r="2.2"/><path d="M7 9l6-2.7M7 11l6 2.7"/></svg>
@@ -295,8 +301,6 @@
         <div class="fitness-subtabs" role="tablist" aria-label="Fitness sections">
           <button type="button" role="tab" data-fitness-subtab="nutrition" class="on" aria-selected="true" data-i18n="fit.tab.nutrition">Nutrition</button>
           <button type="button" role="tab" data-fitness-subtab="body" aria-selected="false" data-i18n="fit.tab.body">Body &amp; Gym</button>
-          <button type="button" role="tab" data-fitness-subtab="health" aria-selected="false" data-i18n="fit.tab.health">Health</button>
-          <button type="button" role="tab" data-fitness-subtab="protocol" aria-selected="false" data-i18n="fit.tab.protocol">Protocol</button>
         </div>
       </header>
 
@@ -433,25 +437,66 @@
         </section>
       </div>
 
-      <!-- SUBTAB 3: HEALTH (Bloodwork + BP + Spermiogram + Radiology + Vaccines) -->
-      <div data-fitness-panel="health" role="tabpanel" hidden>
+    </div>
+  </section>
+
+  <section id="health" class="view" hidden aria-labelledby="health-title">
+    <div class="fitness-wrap">
+      <header class="fitness-heading">
+        <div>
+          <h1 id="health-title" class="page-title" data-i18n="health.title">Health</h1>
+          <p id="health-updated" class="muted" hidden></p>
+        </div>
+        <div class="fitness-subtabs" role="tablist" aria-label="Health sections">
+          <button type="button" role="tab" data-health-subtab="conditions" class="on" aria-selected="true" data-i18n="health.tab.conditions">Conditions</button>
+          <button type="button" role="tab" data-health-subtab="bloodwork" aria-selected="false" data-i18n="health.tab.bloodwork">Bloodwork</button>
+          <button type="button" role="tab" data-health-subtab="bp" aria-selected="false" data-i18n="health.tab.bp">Blood Pressure</button>
+          <button type="button" role="tab" data-health-subtab="imaging" aria-selected="false" data-i18n="health.tab.imaging">Imaging &amp; Fertility</button>
+          <button type="button" role="tab" data-health-subtab="protocol" aria-selected="false" data-i18n="health.tab.protocol">Protocol</button>
+        </div>
+      </header>
+
+      <p id="health-status" role="status" hidden></p>
+      <button id="health-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+
+      <!-- SUBTAB 1: CONDITIONS (Diagnoses & Conditions + Watch Items + Vaccines) -->
+      <div data-health-panel="conditions" role="tabpanel">
+        <section id="health-conditions" class="fitness-section fitness-section-first" tabindex="-1" aria-labelledby="health-conditions-title">
+          <div class="macro-section-head">
+            <h2 id="health-conditions-title" class="macro-days-title" data-i18n="health.cond_title">Conditions &amp; Medical History</h2>
+            <span id="health-cond-meta" class="muted"></span>
+          </div>
+          <div id="health-conditions-block" class="health-block"></div>
+        </section>
+
+        <section id="health-watch-section" class="fitness-section" tabindex="-1" hidden>
+          <div id="health-watch-block" class="health-block" hidden></div>
+        </section>
+
+        <section id="health-vaccines-section" class="fitness-section" tabindex="-1" hidden>
+          <div id="health-vaccines-block" class="health-block" hidden></div>
+        </section>
+      </div>
+
+      <!-- SUBTAB 2: BLOODWORK (Key Trends + Panels + Draws + Cycle Checklist) -->
+      <div data-health-panel="bloodwork" role="tabpanel" hidden>
         <section id="health-labs" class="fitness-section fitness-section-first" tabindex="-1" aria-labelledby="health-labs-title">
           <div class="macro-section-head">
             <h2 id="health-labs-title" class="macro-days-title" data-i18n="health.labs_title">Bloodwork &amp; Biomarkers</h2>
             <span id="health-labs-meta" class="muted"></span>
           </div>
-          <p id="health-status" role="status"></p>
-          <button id="health-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
           <div id="health-content" hidden>
-            <div id="health-watch-block" class="health-block" hidden></div>
             <div id="health-trends-block" class="health-block" hidden></div>
             <div id="health-panels-block" class="health-block"></div>
             <div id="health-draws-block" class="health-block" hidden></div>
             <div id="health-checklist-block" class="health-block" hidden></div>
           </div>
         </section>
+      </div>
 
-        <section id="bp" class="fitness-section" tabindex="-1" aria-labelledby="bp-title">
+      <!-- SUBTAB 3: BLOOD PRESSURE -->
+      <div data-health-panel="bp" role="tabpanel" hidden>
+        <section id="bp" class="fitness-section fitness-section-first" tabindex="-1" aria-labelledby="bp-title">
           <div class="macro-section-head">
             <h2 id="bp-title" class="macro-days-title" data-i18n="bp.title">Blood Pressure &amp; Pulse</h2>
           </div>
@@ -477,16 +522,18 @@
             </section>
           </div>
         </section>
+      </div>
 
-        <section id="health-clinical" class="fitness-section" tabindex="-1" hidden>
+      <!-- SUBTAB 4: IMAGING & FERTILITY (Spermiogram + Radiology) -->
+      <div data-health-panel="imaging" role="tabpanel" hidden>
+        <section id="health-clinical" class="fitness-section fitness-section-first" tabindex="-1" hidden>
           <div id="health-sperm-block" class="health-block" hidden></div>
           <div id="health-imaging-block" class="health-block" hidden></div>
-          <div id="health-vaccines-block" class="health-block" hidden></div>
         </section>
       </div>
 
-      <!-- SUBTAB 4: PROTOCOL (Supps + Meds + Gear + Inventory) -->
-      <div data-fitness-panel="protocol" role="tabpanel" hidden>
+      <!-- SUBTAB 5: PROTOCOL (Supps + Meds + Gear + Inventory) -->
+      <div data-health-panel="protocol" role="tabpanel" hidden>
         <section id="protocol-view" class="fitness-section fitness-section-first" tabindex="-1">
           <p id="protocol-status" role="status"></p>
           <button id="protocol-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>

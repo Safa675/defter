@@ -207,7 +207,7 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   .record-form label { min-width: 0; flex: 1; }
 }
 
-#fitness { overflow-y: auto; }
+#fitness, #health { overflow-y: auto; }
 .fitness-wrap { max-width: 1250px; padding: var(--page-top) var(--gutter) 60px; }
 .fitness-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap;
   gap: 10px 18px; margin-bottom: 20px; }
@@ -1007,6 +1007,17 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   font-size: 11px; font-weight: 650; color: var(--text); }
 .health-img-fac { margin: 4px 0 0; font-size: 12px; }
 .health-img-desc { margin: 5px 0 0; font-size: 13px; line-height: 1.45; }
+.health-cond-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.health-cond-card { padding: 12px 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg2); }
+.health-cond-card.st-active { border-left: 3px solid var(--note); }
+.health-cond-card.st-watch { border-left: 3px solid var(--calendar); }
+.health-cond-card.st-resolved { border-left: 3px solid var(--ok); opacity: .92; }
+.health-cond-card header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.health-cond-card strong { font-size: 14px; }
+.health-icd-pill { padding: 1px 6px; border-radius: 5px; background: var(--bg); border: 1px solid var(--line);
+  font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+.health-cond-action { margin: 8px 0 0; padding-top: 7px; border-top: 1px dashed var(--line); font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.health-cond-action span { font-weight: 620; color: var(--text); }
 
 /* Protocol subtab */
 .proto-phase-card h2 { font-size: 16px; }
@@ -1021,13 +1032,13 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   border: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
 .proto-pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 620; white-space: nowrap;
   background: var(--bg3); color: var(--muted); border: 1px solid var(--line); }
-.proto-pill.st-active, .proto-pill.st-on_hand, .proto-pill.img-normal, .proto-pill.vax-done {
+.proto-pill.st-active, .proto-pill.st-on_hand, .proto-pill.img-normal, .proto-pill.vax-done, .proto-pill.cond-resolved {
   background: color-mix(in srgb, var(--ok) 14%, var(--bg2)); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
-.proto-pill.st-planned, .proto-pill.st-pending, .proto-pill.img-scheduled, .proto-pill.vax-action_due {
+.proto-pill.st-planned, .proto-pill.st-pending, .proto-pill.img-scheduled, .proto-pill.vax-action_due, .proto-pill.cond-watch {
   background: color-mix(in srgb, var(--calendar) 14%, var(--bg2)); color: var(--calendar); border-color: color-mix(in srgb, var(--calendar) 35%, transparent); }
 .proto-pill.st-shelved, .proto-pill.vax-overdue {
   background: color-mix(in srgb, var(--bad) 14%, var(--bg2)); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
-.proto-pill.img-finding {
+.proto-pill.img-finding, .proto-pill.cond-active {
   background: color-mix(in srgb, var(--note) 14%, var(--bg2)); color: var(--note); border-color: color-mix(in srgb, var(--note) 35%, transparent); }
 .proto-pill.cat-med { background: color-mix(in srgb, var(--convo) 14%, var(--bg2)); color: var(--convo); border-color: color-mix(in srgb, var(--convo) 30%, transparent); }
 .proto-pill.cat-supp { background: var(--selected); color: var(--accent); border-color: var(--selected-line); }
@@ -1038,7 +1049,7 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .proto-exclusions li + li { margin-top: 4px; }
 
 @media (max-width: 820px) {
-  .health-watch-grid, .health-checklist { grid-template-columns: minmax(0, 1fr); }
+  .health-watch-grid, .health-checklist, .health-cond-grid { grid-template-columns: minmax(0, 1fr); }
   .fitness-subtabs { width: 100%; }
   .fitness-subtabs button { flex: 1 1 auto; text-align: center; padding: 6px 8px; font-size: 12px; }
 }

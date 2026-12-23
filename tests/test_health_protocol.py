@@ -25,7 +25,8 @@ def test_health_reads_labs_clinical_and_rejects_traversal(tmp_path, monkeypatch)
         w.writerow(["2026-10-14", "metabolic_kidney", "Uric Acid", "8.33", "mg/dL", "3.5", "7.2", "H", "Narlıdere", "lab-2026.pdf", ""])
 
     clinical = {
-        "updated": "2026-12-19",
+        "updated": "2026-12-23",
+        "conditions": [{"id": "varicocele", "name_en": "Left Varicocele", "status": "active"}],
         "spermiograms": [{"date": "2026-11-25", "metrics": [{"name_en": "Volume", "value": "6.5"}]}],
         "imaging": [{"date": "2025-06-13", "title_en": "PA Chest", "pdf": "lab-2026.pdf"}],
         "vaccines": [],
@@ -35,6 +36,8 @@ def test_health_reads_labs_clinical_and_rejects_traversal(tmp_path, monkeypatch)
     (vault / "notes/personal/health/clinical.json").write_text(json.dumps(clinical), encoding="utf-8")
 
     data = health.read(vault)
+    assert len(data["conditions"]) == 1
+    assert data["conditions"][0]["id"] == "varicocele"
     assert len(data["draws"]) == 2
     assert data["draws"][0]["date"] == "2026-10-14"
     assert data["draws"][0]["flagged"] == 1
@@ -80,6 +83,7 @@ def test_real_vault_health_and_protocol_smoke():
         pytest.skip("vault not present")
     h = health.read(real_vault)
     assert len(h["draws"]) == 22
+    assert len(h["conditions"]) >= 6
     assert len(h["spermiograms"]) == 1
     assert len(h["imaging"]) >= 9
     assert sum(1 for d in h["draws"] if d["pdf"]) == 22

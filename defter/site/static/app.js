@@ -1225,11 +1225,13 @@ $('#mx').addEventListener('click', async e => {
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
   tl: 'Timeline', records: 'Search', notes: 'Brain', mail: 'Mail',
-  fitness: 'Fitness', connections: 'Connections', mx: 'Matches',
+  fitness: 'Fitness', health: 'Health', connections: 'Connections', mx: 'Matches',
 };
 const tabTitle = tab => window.I18N ? I18N.t('nav.' + tab) : (TAB_TITLES[tab] || 'Defter');
-const FITNESS_SUBTABS = ['nutrition', 'body', 'health', 'protocol'];
+const FITNESS_SUBTABS = ['nutrition', 'body'];
 const FITNESS_SUBTAB_KEY = 'defter.fitnessSubtab';
+const HEALTH_SUBTABS = ['conditions', 'bloodwork', 'bp', 'imaging', 'protocol'];
+const HEALTH_SUBTAB_KEY = 'defter.healthSubtab';
 let activeTab = 'records';
 let activeFitnessSubtab = (() => {
   try {
@@ -1238,20 +1240,30 @@ let activeFitnessSubtab = (() => {
   } catch {}
   return 'nutrition';
 })();
-const HASH_TABS = new Set(['#records', '#notes', '#mail', '#fitness', '#fitness/bp', '#connections', '#mx']);
-const FITNESS_HASH = /^#fitness\/(nutrition|body|health|protocol|bp)$/;
+let activeHealthSubtab = (() => {
+  try {
+    const saved = localStorage.getItem(HEALTH_SUBTAB_KEY);
+    if (HEALTH_SUBTABS.includes(saved)) return saved;
+  } catch {}
+  return 'conditions';
+})();
+const HASH_TABS = new Set(['#records', '#notes', '#mail', '#fitness', '#health', '#connections', '#mx']);
+const FITNESS_HASH = /^#fitness\/(nutrition|body)$/;
+const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging|protocol)$/;
+const LEGACY_HEALTH_HASH = /^#fitness\/(health|protocol|bp)$/;
 const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 
 function tabFromHash(hash) {
-  if (['#macros', '#bp'].includes(hash) || FITNESS_HASH.test(hash)) return 'fitness';
+  if (hash === '#macros' || FITNESS_HASH.test(hash)) return 'fitness';
+  if (hash === '#bp' || HEALTH_HASH.test(hash) || LEGACY_HEALTH_HASH.test(hash)) return 'health';
   if (BRAIN_HASH.test(hash)) return 'notes';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
   return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'records');
 }
 
-function setFitnessSubtab(subtab, { updateHash = true, scrollTo = null } = {}) {
+function setFitnessSubtab(subtab, { updateHash = true } = {}) {
   const target = FITNESS_SUBTABS.includes(subtab) ? subtab : 'nutrition';
   activeFitnessSubtab = target;
   try { localStorage.setItem(FITNESS_SUBTAB_KEY, target); } catch {}
@@ -1264,28 +1276,47 @@ function setFitnessSubtab(subtab, { updateHash = true, scrollTo = null } = {}) {
     panel.hidden = panel.dataset.fitnessPanel !== target;
   }
   if (updateHash) {
-    const nextHash = scrollTo === '#bp' ? '#fitness/bp' : (target === 'nutrition' ? '#fitness' : `#fitness/${target}`);
+    const nextHash = target === 'nutrition' ? '#fitness' : `#fitness/${target}`;
     if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
   }
   $('#fitness').scrollTop = 0;
-  const tasks = [];
-  if (target === 'nutrition') tasks.push(loadMacros());
-  else if (target === 'body') tasks.push(loadMacros(), loadProgress());
-  else if (target === 'health') tasks.push(loadHealth(), loadBloodPressure());
-  else if (target === 'protocol') tasks.push(loadProtocol());
-  if (scrollTo) {
-    Promise.all(tasks).then(() => {
-      const el = $(scrollTo);
-      if (el) {
-        el.focus({ preventScroll: true });
-        el.scrollIntoView({ block: 'start' });
-      }
-    });
+  if (target === 'nutrition') loadMacros();
+  else if (target === 'body') { loadMacros(); loadProgress(); }
+}
+
+function setHealthSubtab(subtab, { updateHash = true } = {}) {
+  const target = HEALTH_SUBTABS.includes(subtab) ? subtab : 'conditions';
+  activeHealthSubtab = target;
+  try { localStorage.setItem(HEALTH_SUBTAB_KEY, target); } catch {}
+  for (const btn of document.querySelectorAll('[data-health-subtab]')) {
+    const on = btn.dataset.healthSubtab === target;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+  }
+  for (const panel of document.querySelectorAll('[data-health-panel]')) {
+    panel.hidden = panel.dataset.healthPanel !== target;
+  }
+  if (updateHash) {
+    const nextHash = target === 'conditions' ? '#health' : `#health/${target}`;
+    if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
+  }
+  $('#health').scrollTop = 0;
+  if (target === 'bp') {
+    $('#health-status').hidden = $('#health-retry').hidden = true;
+    loadBloodPressure();
+  } else if (target === 'protocol') {
+    $('#health-status').hidden = $('#health-retry').hidden = true;
+    loadProtocol();
+  } else {
+    loadHealth();
   }
 }
 
 for (const btn of document.querySelectorAll('[data-fitness-subtab]')) {
   btn.addEventListener('click', () => setFitnessSubtab(btn.dataset.fitnessSubtab));
+}
+for (const btn of document.querySelectorAll('[data-health-subtab]')) {
+  btn.addEventListener('click', () => setHealthSubtab(btn.dataset.healthSubtab));
 }
 
 function setMenuOpen(open) {
@@ -1316,6 +1347,7 @@ function setTab(tab) {
   $('#notes').hidden = tab !== 'notes';
   $('#mail').hidden = tab !== 'mail';
   $('#fitness').hidden = tab !== 'fitness';
+  $('#health').hidden = tab !== 'health';
   $('#connections').hidden = tab !== 'connections';
   $('#sidebar')?.classList.toggle('tl-active', tab === 'tl');
   const mobTitle = $('#mob-title');
@@ -1332,9 +1364,15 @@ function setTab(tab) {
     loadMail();
   } else if (tab === 'fitness') {
     const m = location.hash.match(FITNESS_HASH);
-    const pressureLink = location.hash === '#bp' || m?.[1] === 'bp';
-    const subtab = pressureLink ? 'health' : (location.hash === '#macros' ? 'nutrition' : (m?.[1] || activeFitnessSubtab));
-    setFitnessSubtab(subtab, { updateHash: true, scrollTo: pressureLink ? '#bp' : null });
+    const subtab = location.hash === '#macros' ? 'nutrition' : (m?.[1] || activeFitnessSubtab);
+    setFitnessSubtab(subtab, { updateHash: true });
+  } else if (tab === 'health') {
+    const m = location.hash.match(HEALTH_HASH);
+    const legacy = location.hash.match(LEGACY_HEALTH_HASH)?.[1];
+    const subtab = location.hash === '#bp' || legacy === 'bp'
+      ? 'bp'
+      : (legacy === 'protocol' ? 'protocol' : (legacy === 'health' ? 'bloodwork' : (m?.[1] || activeHealthSubtab)));
+    setHealthSubtab(subtab, { updateHash: true });
   } else if (tab === 'connections') {
     history.replaceState(null, '', '#connections');
     loadConnections();
@@ -1349,6 +1387,7 @@ function setTab(tab) {
 for (const b of document.querySelectorAll('.tabs button')) {
   b.onclick = () => {
     if (b.dataset.tab === 'fitness') history.replaceState(null, '', '#fitness');
+    if (b.dataset.tab === 'health') history.replaceState(null, '', '#health');
     setTab(b.dataset.tab);
     if (b.dataset.tab === 'records' && $('#record-detail').hidden) $('#record-form input[type="search"]').focus();
   };
