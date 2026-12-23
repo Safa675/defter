@@ -301,6 +301,7 @@
         <div class="fitness-subtabs" role="tablist" aria-label="Fitness sections">
           <button type="button" role="tab" data-fitness-subtab="nutrition" class="on" aria-selected="true" data-i18n="fit.tab.nutrition">Nutrition</button>
           <button type="button" role="tab" data-fitness-subtab="body" aria-selected="false" data-i18n="fit.tab.body">Body &amp; Gym</button>
+          <button type="button" role="tab" data-fitness-subtab="protocol" aria-selected="false" data-i18n="fit.tab.protocol">Protocol</button>
         </div>
       </header>
 
@@ -437,6 +438,15 @@
         </section>
       </div>
 
+      <!-- SUBTAB 3: PROTOCOL (Supps + Meds + Gear + Inventory) -->
+      <div data-fitness-panel="protocol" role="tabpanel" hidden>
+        <section id="protocol-view" class="fitness-section fitness-section-first" tabindex="-1">
+          <p id="protocol-status" role="status"></p>
+          <button id="protocol-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+          <div id="protocol-content" hidden></div>
+        </section>
+      </div>
+
     </div>
   </section>
 
@@ -452,7 +462,6 @@
           <button type="button" role="tab" data-health-subtab="bloodwork" aria-selected="false" data-i18n="health.tab.bloodwork">Bloodwork</button>
           <button type="button" role="tab" data-health-subtab="bp" aria-selected="false" data-i18n="health.tab.bp">Blood Pressure</button>
           <button type="button" role="tab" data-health-subtab="imaging" aria-selected="false" data-i18n="health.tab.imaging">Imaging &amp; Fertility</button>
-          <button type="button" role="tab" data-health-subtab="protocol" aria-selected="false" data-i18n="health.tab.protocol">Protocol</button>
         </div>
       </header>
 
@@ -530,15 +539,6 @@
         <section id="health-clinical" class="fitness-section fitness-section-first" tabindex="-1" hidden>
           <div id="health-sperm-block" class="health-block" hidden></div>
           <div id="health-imaging-block" class="health-block" hidden></div>
-        </section>
-      </div>
-
-      <!-- SUBTAB 5: PROTOCOL (Supps + Meds + Gear + Inventory) -->
-      <div data-health-panel="protocol" role="tabpanel" hidden>
-        <section id="protocol-view" class="fitness-section fitness-section-first" tabindex="-1">
-          <p id="protocol-status" role="status"></p>
-          <button id="protocol-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
-          <div id="protocol-content" hidden></div>
         </section>
       </div>
     </div>

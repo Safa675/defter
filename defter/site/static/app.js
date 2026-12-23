@@ -1228,9 +1228,9 @@ const TAB_TITLES = {
   fitness: 'Fitness', health: 'Health', connections: 'Connections', mx: 'Matches',
 };
 const tabTitle = tab => window.I18N ? I18N.t('nav.' + tab) : (TAB_TITLES[tab] || 'Defter');
-const FITNESS_SUBTABS = ['nutrition', 'body'];
+const FITNESS_SUBTABS = ['nutrition', 'body', 'protocol'];
 const FITNESS_SUBTAB_KEY = 'defter.fitnessSubtab';
-const HEALTH_SUBTABS = ['conditions', 'bloodwork', 'bp', 'imaging', 'protocol'];
+const HEALTH_SUBTABS = ['conditions', 'bloodwork', 'bp', 'imaging'];
 const HEALTH_SUBTAB_KEY = 'defter.healthSubtab';
 let activeTab = 'records';
 let activeFitnessSubtab = (() => {
@@ -1248,15 +1248,15 @@ let activeHealthSubtab = (() => {
   return 'conditions';
 })();
 const HASH_TABS = new Set(['#records', '#notes', '#mail', '#fitness', '#health', '#connections', '#mx']);
-const FITNESS_HASH = /^#fitness\/(nutrition|body)$/;
-const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging|protocol)$/;
-const LEGACY_HEALTH_HASH = /^#fitness\/(health|protocol|bp)$/;
+const FITNESS_HASH = /^#fitness\/(nutrition|body|protocol)$/;
+const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
+const LEGACY_HEALTH_HASH = /^#fitness\/(health|bp)$/;
 const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 
 function tabFromHash(hash) {
-  if (hash === '#macros' || FITNESS_HASH.test(hash)) return 'fitness';
+  if (hash === '#macros' || hash === '#health/protocol' || FITNESS_HASH.test(hash)) return 'fitness';
   if (hash === '#bp' || HEALTH_HASH.test(hash) || LEGACY_HEALTH_HASH.test(hash)) return 'health';
   if (BRAIN_HASH.test(hash)) return 'notes';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
@@ -1282,6 +1282,7 @@ function setFitnessSubtab(subtab, { updateHash = true } = {}) {
   $('#fitness').scrollTop = 0;
   if (target === 'nutrition') loadMacros();
   else if (target === 'body') { loadMacros(); loadProgress(); }
+  else if (target === 'protocol') loadProtocol();
 }
 
 function setHealthSubtab(subtab, { updateHash = true } = {}) {
@@ -1304,9 +1305,6 @@ function setHealthSubtab(subtab, { updateHash = true } = {}) {
   if (target === 'bp') {
     $('#health-status').hidden = $('#health-retry').hidden = true;
     loadBloodPressure();
-  } else if (target === 'protocol') {
-    $('#health-status').hidden = $('#health-retry').hidden = true;
-    loadProtocol();
   } else {
     loadHealth();
   }
@@ -1364,14 +1362,16 @@ function setTab(tab) {
     loadMail();
   } else if (tab === 'fitness') {
     const m = location.hash.match(FITNESS_HASH);
-    const subtab = location.hash === '#macros' ? 'nutrition' : (m?.[1] || activeFitnessSubtab);
+    const subtab = location.hash === '#macros'
+      ? 'nutrition'
+      : (location.hash === '#health/protocol' ? 'protocol' : (m?.[1] || activeFitnessSubtab));
     setFitnessSubtab(subtab, { updateHash: true });
   } else if (tab === 'health') {
     const m = location.hash.match(HEALTH_HASH);
     const legacy = location.hash.match(LEGACY_HEALTH_HASH)?.[1];
     const subtab = location.hash === '#bp' || legacy === 'bp'
       ? 'bp'
-      : (legacy === 'protocol' ? 'protocol' : (legacy === 'health' ? 'bloodwork' : (m?.[1] || activeHealthSubtab)));
+      : (legacy === 'health' ? 'bloodwork' : (m?.[1] || activeHealthSubtab));
     setHealthSubtab(subtab, { updateHash: true });
   } else if (tab === 'connections') {
     history.replaceState(null, '', '#connections');
