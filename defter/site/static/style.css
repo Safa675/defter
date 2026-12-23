@@ -374,15 +374,22 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .bp-card p { margin: 3px 0; font-size: 13px; }
 .bp-card .bp-value { font-size: clamp(19px, 3vw, 30px); font-weight: 650; font-variant-numeric: tabular-nums; }
 .bp-value span { font-size: 12px; font-weight: 500; color: var(--muted); }
+.bp-pulse-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px !important;
+  padding-top: 6px; border-top: 1px dashed var(--line); font-variant-numeric: tabular-nums; }
+.bp-pulse-label { font-size: 12px; color: var(--muted); font-weight: 550; }
+.bp-pulse-val { font-size: 19px; font-weight: 650; color: var(--ok); }
+.bp-pulse-row > span:not(.bp-pulse-label):not(.bp-band) { font-size: 12px; color: var(--muted); }
 .bp-reference { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted);
   margin-top: 6px; font-size: 12px; }
-.bp-band { border-radius: 99px; background: var(--bg3); padding: 2px 8px; color: var(--text); font-weight: 600; }
-.bp-band-normal { background: var(--selected); color: var(--ok); }
-.bp-band-elevated, .bp-band-stage_1 { color: var(--calendar); }
-.bp-band-stage_2 { color: var(--bad); }
+.bp-band { border-radius: 99px; background: var(--bg3); padding: 2px 8px; color: var(--text); font-weight: 600; font-size: 11.5px; }
+.bp-band-normal, .bp-pband-athletic, .bp-pband-good { background: var(--selected); color: var(--ok); }
+.bp-band-elevated, .bp-band-stage_1, .bp-pband-low, .bp-pband-upper, .bp-pband-high_normal { color: var(--calendar); }
+.bp-band-stage_2, .bp-pband-tachycardia { color: var(--bad); }
 .bp-systolic { --series: var(--calendar); }
 .bp-diastolic { --series: var(--convo); }
+.bp-pulse { --series: var(--ok); }
 .bp-chart polyline { stroke: var(--series); fill: none; stroke-width: 2; stroke-linejoin: round; }
+.bp-chart .bp-pulse polyline { stroke-dasharray: 5 3; }
 .bp-guide { stroke: var(--line2); stroke-dasharray: 3 4; opacity: .75; }
 .bp-chart .line-key { border-color: var(--line2); }
 .bp-day { border: 1px solid var(--line); border-radius: 9px; background: var(--bg2); margin-bottom: 8px; }

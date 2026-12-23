@@ -9,11 +9,26 @@ const loadBloodPressure = (() => {
   const status = $('#bp-status'), content = $('#bp-content'), retry = $('#bp-retry'), plot = $('#bp-plot');
   let request, cache = null, days = [];
 
+  function pulseBand(bpm) {
+    if (bpm == null) return null;
+    if (bpm < 50) return 'low';
+    if (bpm < 60) return 'athletic';
+    if (bpm <= 75) return 'good';
+    if (bpm < 90) return 'upper';
+    if (bpm < 100) return 'high_normal';
+    return 'tachycardia';
+  }
+
   function card(title, row, detail) {
+    const pBand = pulseBand(row.pulse);
+    const pBadge = pBand
+      ? `<span class="bp-band bp-pband-${pBand}">${esc(tr('bp.pband.' + pBand))}</span>`
+      : '';
+    const pVal = row.pulse == null ? '—' : format(row.pulse);
     return `<section class="bp-card">
       <h2>${title}</h2>
       <p class="bp-value">${pressure(row)} <span>mmHg</span></p>
-      <p>${pulse(row)}</p>
+      <p class="bp-pulse-row"><span class="bp-pulse-label">${tr('bp.pulse')}</span> <strong class="bp-pulse-val">${pVal}</strong> <span>bpm</span> ${pBadge}</p>
       ${detail}
     </section>`;
   }
@@ -24,18 +39,25 @@ const loadBloodPressure = (() => {
     const left = 33, right = width - 18, top = 12, bottom = 178;
     const samples = days.map(day => ({ ...day, time: toT(day.date) }));
     const first = samples[0].time, last = samples.at(-1).time;
-    const low = Math.floor(samples.reduce((min, row) => Math.min(min, row.diastolic), 80) / 10) * 10 - 5;
-    const high = Math.ceil(samples.reduce((max, row) => Math.max(max, row.systolic), 130) / 10) * 10 + 5;
+    const low = Math.floor(samples.reduce((min, row) => Math.min(min, row.diastolic, row.pulse ?? Infinity), 60) / 10) * 10 - 5;
+    const high = Math.ceil(samples.reduce((max, row) => Math.max(max, row.systolic, row.pulse ?? -Infinity), 130) / 10) * 10 + 5;
     const x = time => first === last ? (left + right) / 2 : left + (time - first) / (last - first) * (right - left);
     const y = value => bottom - (value - low) / (high - low) * (bottom - top);
-    const references = [80, 120, 130].map(value =>
+    const references = [60, 80, 100, 120, 130].filter(v => v >= low && v <= high).map(value =>
       `<line class="bp-guide" x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}"/>
        <text x="${left - 7}" y="${y(value) + 4}" text-anchor="end">${value}</text>`).join('');
-    const lines = ['systolic', 'diastolic'].map(key => {
-      const points = samples.map(row => [x(row.time), y(row[key])]);
+    const lines = [
+      ['systolic', 'mmHg'],
+      ['diastolic', 'mmHg'],
+      ['pulse', 'bpm'],
+    ].map(([key, unit]) => {
+      const valid = samples.filter(row => row[key] != null);
+      if (!valid.length) return '';
+      const points = valid.map(row => [x(row.time), y(row[key])]);
       const dots = points.map(([cx, cy], i) =>
-        `<circle cx="${cx}" cy="${cy}" r="3"><title>${fmtD(samples[i].date)} · ${format(samples[i][key])} mmHg</title></circle>`).join('');
-      return `<g class="bp-${key}"><polyline points="${points.map(p => p.join(',')).join(' ')}"/>${dots}</g>`;
+        `<circle cx="${cx}" cy="${cy}" r="3"><title>${fmtD(valid[i].date)} · ${format(valid[i][key])} ${unit}</title></circle>`).join('');
+      const poly = points.length >= 2 ? `<polyline points="${points.map(p => p.join(',')).join(' ')}"/>` : '';
+      return `<g class="bp-${key}">${poly}${dots}</g>`;
     }).join('');
     const ticks = first === last ? [first] : width >= 520 && last - first > 2 * DAY
       ? [first, first + Math.floor((last - first) / DAY / 2) * DAY, last] : [first, last];
