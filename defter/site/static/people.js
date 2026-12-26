@@ -3,6 +3,7 @@
 
 const loadPeople = (() => {
   const tr = (k, v) => I18N.t(k, v);
+  const src = kind => { const key = 'src.' + kind, name = tr(key); return name === key ? kind : name; };
   const box = $('#person'), home = $('#people-home'), list = $('#people-list');
   const status = $('#people-status'), retry = $('#people-retry');
   let people = null, person = null, matches = null, mxStatus = 'pending', turn = 0;
@@ -16,7 +17,7 @@ const loadPeople = (() => {
     if (n === 1) return tr('career.yesterday');
     return n < 60 ? tr('career.days_ago', { n }) : fmtD(day);
   }
-  const channel = last => tr('src.' + last.channel);
+  const channel = last => src(last.channel);
   const direction = last => tr(last.direction === 'out' ? 'people.last_out' : 'people.last_in');
 
   function renderList() {
@@ -52,11 +53,12 @@ const loadPeople = (() => {
   // ---------------------------------------------------------------- same person?
   const SEGMENTS = ['pending', 'auto', 'dismissed', 'same', 'different', 'all'];
   const pct = x => I18N.getLang() === 'tr' ? `%${Math.round(x * 100)}` : `${Math.round(x * 100)}%`;
-  const source = s => `<span class="src">${esc(tr('src.' + s.kind))}</span>`;
+  const source = s => `<span class="src">${esc(src(s.kind))}</span>`;
   const method = m => tr('match.m.' + (m || 'manual'));
   const totals = t => Object.entries(t || {}).filter(([, n]) => n).sort((a, b) => b[1] - a[1])
     .map(([k, n]) => {
-      const text = tr('match.total.' + k, { n: fmtN(n) });
+      const key = 'match.total.' + k, text = tr(key, { n: fmtN(n) });
+      if (text === key) return `${fmtN(n)} ${k}`;
       return n === 1 && I18N.getLang() === 'en' ? text.replace(/s$/, '') : text;
     }).join(' · ');
 
@@ -76,7 +78,7 @@ const loadPeople = (() => {
       <span class="d">${esc(h.at.slice(0, 16).replace('T', ' '))}</span>
       <span class="st st-${h.verdict}">${tr('match.verdict.' + h.verdict)}</span>
       ${h.actor === 'auto' ? `<span class="via-auto" title="${esc(h.batch || '')}">${tr('match.st.auto')} · ${esc(method(h.method))}${h.confidence != null ? ` · ${pct(h.confidence)}` : ''}</span>` : ''}
-      <span class="grow">${esc(h.a.name)} <small>${esc(tr('src.' + h.a.kind))}</small> ↔ ${esc(h.b.name)} <small>${esc(tr('src.' + h.b.kind))}</small></span>
+      <span class="grow">${esc(h.a.name)} <small>${esc(src(h.a.kind))}</small> ↔ ${esc(h.b.name)} <small>${esc(src(h.b.kind))}</small></span>
       ${h.undone_at ? `<small>${tr('match.undone')}</small>` : `<button type="button" data-undo="${h.id}">${tr('match.undo')}</button>`}</div>`).join('')
       || `<div class="empty">${tr('match.no_history')}</div>`;
   }

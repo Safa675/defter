@@ -1193,21 +1193,21 @@ let activeHealthSubtab = (() => {
   return 'conditions';
 })();
 const HASH_TABS = new Set(['#records', '#notes', '#mail', '#career', '#fitness', '#health', '#connections', '#people']);
+const PEOPLE_HASH = /^#people\/(k[0-9a-f]{12})$/;  // '#mx' is the old Matches address
 const FITNESS_HASH = /^#fitness\/(nutrition|body|protocol)$/;
 const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
 const CAREER_HASH = /^#career\/(path|applications|education)$/;
 const LEGACY_HEALTH_HASH = /^#fitness\/(health|bp)$/;
 const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
-const PEOPLE_HASH = /^#people\/(k[0-9a-f]{12})$/;  // '#mx' is the old Matches address
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 
 function tabFromHash(hash) {
+  if (hash === '#mx' || PEOPLE_HASH.test(hash)) return 'people';
   if (hash === '#macros' || hash === '#health/protocol' || FITNESS_HASH.test(hash)) return 'fitness';
   if (hash === '#bp' || HEALTH_HASH.test(hash) || LEGACY_HEALTH_HASH.test(hash)) return 'health';
   if (CAREER_HASH.test(hash)) return 'career';
   if (BRAIN_HASH.test(hash)) return 'notes';
-  if (hash === '#mx' || PEOPLE_HASH.test(hash)) return 'people';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
   return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'tl');
 }

@@ -32,16 +32,17 @@ from zoneinfo import ZoneInfo
 
 from defter.timeline import db
 from defter.site import auth as authmod
-from defter.site import blood_pressure, career, connections, health, macros, mail_view, people, progress, protocol, record_search
+from defter.site import blood_pressure, career, connections, health, macros, mail_view, progress, protocol, record_search
 from defter.site.data import NotSynthetic, Store
+from defter.site.people import Pages
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "d3-force.bundle.min.js": "text/javascript", "records.js": "text/javascript",
                 "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
-                "connections.js": "text/javascript", "blood-pressure.js": "text/javascript",
+                "connections.js": "text/javascript", "blood-pressure.js": "text/javascript", "people.js": "text/javascript",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
-                "career.js": "text/javascript", "people.js": "text/javascript"}
+                "career.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -109,7 +110,7 @@ def wa_sync_token(auth_root: Path, *, create: bool = False) -> str | None:
 class App:
     def __init__(self, store: Store | None = None, auth: authmod.Auth | None = None):
         self.store = store or Store()
-        self.people = people.Pages(self.store)
+        self.people = Pages(self.store)
         self.auth = auth or authmod.Auth()
         self.origins = allowed_origins()
 
