@@ -20,7 +20,7 @@ from contextlib import closing
 from pathlib import Path
 
 from defter.timeline import db
-from defter.site import match
+from defter.site import calendar_signals, match
 from defter.site.decisions import Decisions, ordered
 
 PHOTO_KINDS = ("photo", "video")
@@ -120,6 +120,10 @@ def _bucket_end(b: str, step: str) -> str:
     return _day_add(b, 6 if step == "week" else 0)
 
 
+def _near(a: str, b: str, days: int = 21) -> bool:
+    return abs((dt.date.fromisoformat(a) - dt.date.fromisoformat(b)).days) <= days
+
+
 def step_for(span_days: int) -> str:
     return "month" if span_days > 900 else "week" if span_days > 120 else "day"
 
@@ -204,10 +208,28 @@ class Model:
                 self.pday[cid].append((day, kind, n))
         self.pday_days = {c: [r[0] for r in rows] for c, rows in self.pday.items()}
 
+        # Free and read-only calendar entries stay visible but do not count as the owner's busy time.
+        calendar_rows = [(r["id"], r["title"], r["local_date"], r["time_quality"] == "day",
+                          calendar_signals.payload_of(r["payload"])) for r in conn.execute(
+            "SELECT id, title, local_date, time_quality, payload FROM event WHERE kind = 'calendar'")]
+        idle = {eid: day for eid, _, day, _, payload in calendar_rows
+                if calendar_signals.availability(payload) != "busy"}
+        idle_days: dict[str, int] = defaultdict(int)
+        for day in idle.values():
+            idle_days[day] += 1
+        self.idle_pday: dict[tuple[int, str], int] = defaultdict(int)
+        if idle:
+            for eid, pid in conn.execute("SELECT DISTINCT ep.event_id, ep.person_id FROM event_person ep "
+                                         "JOIN event e ON e.id = ep.event_id WHERE e.kind = 'calendar'"):
+                if eid in idle and pid in self.canon_of_person:
+                    self.idle_pday[self.canon_of_person[pid], idle[eid]] += 1
+        self.semesters = calendar_signals.semesters(row[1:] for row in calendar_rows)
+
         # gün × tür yoğunluğu
         self.days: list[str] = []
         self.dens: list[dict[str, int]] = []
         self.lane_totals: dict[str, int] = defaultdict(int)
+        self.lane_first: dict[str, str] = {}  # first day each lane has any record: earlier days are not covered
         cur = None
         for day, kind, n in conn.execute(
                 "SELECT local_date, kind, count(*) FROM event GROUP BY 1, 2 ORDER BY 1"):
@@ -218,8 +240,9 @@ class Model:
                 self.days.append(day)
                 self.dens.append(defaultdict(int))
                 cur = day
-            self.dens[-1][k] += n
+            self.dens[-1][k] += n - (idle_days.get(day, 0) if kind == "calendar" else 0)
             self.lane_totals[k] += n
+            self.lane_first.setdefault(k, day)
 
         # grup sohbetleri: sohbet × gün mesaj sayısı + üyeler
         self.chat_day: dict[str, list[tuple[str, int]]] = defaultdict(list)
@@ -310,7 +333,7 @@ class Store:
         pending = sum(1 for x in self.grouped_candidates(m) if x["status"] == "pending")
         return {"first": m.days[0] if m.days else None, "last": m.days[-1] if m.days else None,
                 "synthetic": m.synthetic, "people": len(m.members), "pending_matches": pending,
-                "lanes": dict(m.lane_totals)}
+                "lanes": dict(m.lane_totals), "lane_first": dict(m.lane_first)}
 
     def person_strip(self, cid: int, d0: str, d1: str, step: str | None = None) -> dict | None:
         """Timeline strip for a single pinned person over [d0, d1]."""
@@ -365,18 +388,21 @@ class Store:
                         t1 = max(t0 + slot_ms, int(en.timestamp() * 1000))
                     except ValueError:
                         pass
-                blocks.append({
-                    "lane": lane, "t0": t0, "t1": t1, "n": 1, "day": r["local_date"],
+                block = {
+                    "lane": lane, "t0": t0, "t1": t1, "at": t0, "n": 1, "day": r["local_date"],
                     "label": (r["title"] or "")[:80], "eid": r["id"], "kind": r["kind"],
                     "allday": r["time_quality"] == "day",
-                })
+                }
+                if lane == "calendar":
+                    block["avail"] = calendar_signals.availability(calendar_signals.payload_of(r["payload"]))
+                blocks.append(block)
                 continue
             slot = (t0 // slot_ms) * slot_ms
             key = (lane, slot)
             item = grouped.get(key)
             if item is None:
                 item = {
-                    "lane": lane, "t0": slot, "t1": slot + slot_ms, "n": 0, "day": r["local_date"],
+                    "lane": lane, "t0": slot, "t1": slot + slot_ms, "at": t0, "n": 0, "day": r["local_date"],
                     "label": (r["title"] or "")[:80],
                 }
                 if lane == "code":
@@ -423,10 +449,12 @@ class Store:
             w = tw = 0.0
             counts = defaultdict(int)
             for day, kind, n in rows:
-                x = WEIGHT.get(kind, 1) * n
+                x = WEIGHT.get(kind, 1) * (n - m.idle_pday.get((cid, day), 0) if kind == "calendar" else n)
                 w += x
                 tw += x * dt.date.fromisoformat(day).toordinal()
                 counts[kind] += n
+            if not w:  # only free or read-only calendar entries in this range
+                continue
             scored.append((w, cid, tw / w, counts, rows[0][0], rows[-1][0]))
         scored.sort(reverse=True)
         shown = {}
@@ -443,11 +471,16 @@ class Store:
             milestones = self._milestones(c, d0, d1, span)
             # -- takvim olayları (önem: süre + foto + katılımcı)
             cal = c.execute("""
-                SELECT e.id, e.title, e.start_utc, e.end_utc, e.local_date, e.time_quality,
+                SELECT e.id, e.title, e.start_utc, e.end_utc, e.local_date, e.time_quality, e.payload,
                        (SELECT count(*) FROM event_link l WHERE l.b = e.id AND l.kind = 'photo_at') photos,
                        (SELECT group_concat(person_id) FROM event_person WHERE event_id = e.id) people
                 FROM event e WHERE e.kind = 'calendar' AND e.local_date BETWEEN ? AND ?""", (d0, d1)).fetchall()
+            avail = {r["id"]: calendar_signals.availability(calendar_signals.payload_of(r["payload"])) for r in cal}
             def cal_score(r):
+                if avail[r["id"]] == "readonly":
+                    return 0.1  # someone else's calendar: nothing in it is evidence about the owner
+                if avail[r["id"]] == "free":
+                    return 0.5 + r["photos"] / 4  # length and guests do not count, photos taken then still do
                 days = 0
                 if r["end_utc"]:
                     days = (dt.datetime.fromisoformat(r["end_utc"].replace("Z", "+00:00")) -
@@ -460,7 +493,8 @@ class Store:
                 cal_ids.append(r["id"])
                 nodes.append({"id": f"c:{r['id']}", "type": "calendar", "label": r["title"] or "(adsız)",
                               "t": r["local_date"], "w": round(cal_score(r), 1), "photos": r["photos"],
-                              "start": r["start_utc"], "end": r["end_utc"], "allday": r["time_quality"] == "day"})
+                              "start": r["start_utc"], "end": r["end_utc"], "allday": r["time_quality"] == "day",
+                              "avail": avail[r["id"]]})
                 for pid in {m.canon_of_person.get(int(p)) for p in (r["people"] or "").split(",") if p}:
                     if pid in shown:
                         links.append({"s": f"p:{pid}", "t": f"c:{r['id']}", "k": "attendee"})
@@ -586,6 +620,19 @@ class Store:
                 "commits": int(r["n"]), "summary": f"{repo} ({r['n']} commit)", "note_ref": None,
             })
         eras.sort(key=lambda e: (e["start"], e["end"]))
+        # Suggested semesters go last, so a curated or repo era never loses its row to a guess.
+        now = dt.date.today().isoformat()
+        curated = [(e["start"], e["end"]) for e in eras if e["source"] == "curated"]
+        for s in m.semesters:
+            if s["end"] < d0 or s["start"] > d1 or any(_near(s["start"], a) and _near(s["end"], b) for a, b in curated):
+                continue
+            eras.append({
+                "id": f"cal:{s['start']}:{s['titles'][0]}", "eid": None, "title": s["titles"][0],
+                "start": s["start"], "end": s["end"], "ongoing": s["start"] <= now <= s["end"],
+                "category": "personal", "source": "calendar", "suggested": True,
+                "term": s["term"], "year": s["year"], "titles": s["titles"], "meetings": s["meetings"],
+                "summary": "", "note_ref": None,
+            })
         return eras
 
     def _milestones(self, c: sqlite3.Connection, d0: str, d1: str, span_days: int) -> list[dict]:
