@@ -226,6 +226,18 @@ uv run python -m defter read topics/harbour --db data/private/processed/cfv.sqli
 
 The distillation, extraction, brain CLI, and context compiler tools live under `defter/tools/`. The distiller writes through the bundled maintenance CLI into the vault selected by `BRAIN_REPO` (default `~/brain/repo`). Its archive and state paths use `BRAIN_ARCHIVE` and `BRAIN_DISTILL_STATE`. Running it requires a configured model backend. Scheduled jobs and model calls are operator actions.
 
+### Checks on the notes
+
+`brain facts` looks for facts that stand in the notes with two different values. Plain code reads the values with the words around them and keeps a short list; the AI (`agy`) only judges that list. Python then holds the answer to a fixed order of trust (official document, the owner's own newer statement, what an agent worked out), edits the source page and makes one commit per correction with both values and the reason. A pair that no source settles is listed as unclear and nothing changes. Dated measurements and changed opinions are left alone. Generated files such as `core/digest.md` are rebuilt from their source, never edited.
+
+```bash
+python3 defter/tools/brain/brain.py facts            # dry run: show the candidates, no AI, nothing written
+python3 defter/tools/brain/brain.py facts --apply    # judge and correct, at most 5 AI calls
+python3 defter/tools/brain/brain.py facts --undo ID  # put the old text back
+```
+
+The list is under Brain → Corrections, with an undo button. An undone correction is not made again. The ledger is `checks/facts.json` in the vault; changes are only accepted on the computer that ran the check, because every other copy is overwritten by the sync.
+
 ## Verify
 
 ```sh

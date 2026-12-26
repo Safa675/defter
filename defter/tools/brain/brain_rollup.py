@@ -101,14 +101,17 @@ def parse_distillation(path: Path) -> dict | None:
     kind = meta.get("kind", "")
     result = ""
     context = ""
+    evidence = ""
     for ln in lines[end + 1:]:
         s = ln.strip()
         if s.startswith("- **Decision/Result:**"):
             result = s.replace("- **Decision/Result:**", "", 1).strip()
         elif s.startswith("- **Context:**"):
             context = s.replace("- **Context:**", "", 1).strip()
+        elif s.startswith("- **Evidence:**"):
+            evidence = s.replace("- **Evidence:**", "", 1).strip()
     return {"id": eid, "date": date, "topic": topic, "kind": kind, "title": title,
-            "context": context, "result": result, "path": str(path)}
+            "context": context, "result": result, "evidence": evidence, "path": str(path)}
 
 
 def distillation_dirs(root: Path) -> list[Path]:
