@@ -310,6 +310,9 @@ def cmd_rollup(a, root: Path, redact, git_fn, compile_path: Path, ai_fn=ask_ai) 
                 core_text = core_path.read_text(encoding="utf-8")
                 print(f"  {dom:<11} updated core/src/60-personal.md ({core_section})")
         new_seen.update(it["id"] for it in items)
+        # Per page, so a page that fails later (quota, timeout) never makes the next run repeat this one. The date
+        # moves only when every page succeeded: entries older than it are not looked at again.
+        save_watermark(wm_path, {"last_date": wm["last_date"], "seen_ids": sorted(new_seen)})
 
     if core_changed and compile_path.is_file():
         r = subprocess.run([sys.executable, "-I", str(compile_path), "--root", str(root)],

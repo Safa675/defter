@@ -158,3 +158,37 @@ def test_rollup_skips_when_agy_is_signed_out_or_offline(tmp_path, monkeypatch, c
     assert rc == 0 and "skipped" in capsys.readouterr().out
     assert calls() == [["login", "--status"]]  # never `agy -p`, which would open a sign-in tab
     assert note.read_text(encoding="utf-8") == "# Dating\n" and not wm.exists()  # the next run sees the entry again
+
+
+def test_a_failed_page_is_retried_without_repeating_the_finished_ones(tmp_path):
+    notes = {d: tmp_path / brain_rollup.DOMAINS[d][0] for d in ("dating", "home")}
+    for d, note in notes.items():
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(f"# {d}\n", encoding="utf-8")
+    _write_distillation(tmp_path, "4444444444", "2026-12-19", "dating", "A date", "Went well", "event")
+    _write_distillation(tmp_path, "5555555555", "2026-12-20", "home", "New lamp", "Bought a lamp", "event")
+    wm = tmp_path / "wm.json"
+    wm.write_text(json.dumps({"last_date": "2026-12-16", "seen_ids": ["0000000000"]}), encoding="utf-8")
+    ns = argparse.Namespace(since="", domain="", apply=True, commit=False, seed=False, model="test", state=str(wm))
+    asked: list[str] = []
+
+    def run(quota_left: bool) -> int:
+        def ai(prompt, model):
+            dom = "home" if "Domain: home" in prompt else "dating"
+            asked.append(dom)
+            if dom == "home" and not quota_left:
+                raise RuntimeError("quota reached")
+            return {"bullets": [f"**2026-12-20:** {dom} bullet."], "core_line": None}
+        return brain_rollup.cmd_rollup(ns, tmp_path, lambda s: (s, 0), lambda *a, **k: None,
+                                       tmp_path / "no-compile.py", ai_fn=ai)
+
+    assert run(quota_left=False) == 1
+    state = json.loads(wm.read_text(encoding="utf-8"))
+    assert state == {"last_date": "2026-12-16", "seen_ids": ["0000000000", "4444444444"]}
+
+    assert run(quota_left=True) == 0
+    assert asked == ["dating", "home", "home"]  # the finished page is not asked again
+    assert notes["dating"].read_text(encoding="utf-8").count("dating bullet.") == 1
+    assert notes["home"].read_text(encoding="utf-8").count("home bullet.") == 1
+    state = json.loads(wm.read_text(encoding="utf-8"))
+    assert state["last_date"] == dt.date.today().isoformat() and "5555555555" in state["seen_ids"]
