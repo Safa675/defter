@@ -124,6 +124,17 @@ def test_held_waits_for_the_check_date(vault):
     assert listed(vault)[RESTAURANTS]["verdict"] == "none"
 
 
+def test_held_needs_a_source_from_the_second_half_of_the_wait(vault, monkeypatch):
+    run(vault, ai([RESTAURANTS]))   # decided 2031-01-10, checked 2031-03-01, halfway 2031-02-04
+    record(vault, "c000000001", "2031-02-03", "Three restaurants order pottery", "The studio sells pottery to restaurants.")
+    today(monkeypatch, "2031-03-02")
+    held = ai(answer=lambda t, s: {"verdict": "held", "evidence": ["E1"], "why": "Orders."})
+    assert run(vault, held)["held"] == 0 and "held needs a source from 2031-02-04 on" in held.prompts[-1]
+    record(vault, "c000000002", "2031-03-10", "Five restaurants order pottery", "The studio sells pottery to restaurants.")
+    today(monkeypatch, "2031-04-02")
+    assert run(vault, ai(answer=lambda t, s: {"verdict": "held", "evidence": [label(s, "Five")], "why": "Orders."}))["held"] == 1
+
+
 def test_a_later_decision_closes_the_earlier_one_on_that_day(vault):
     new = decide(vault, "c000000002", "2031-01-30", "Sell pottery to retail customers again, not only to restaurants",
                  "The studio reopens retail and no longer sells pottery only to restaurants.")

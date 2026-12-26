@@ -33,7 +33,7 @@ PER_CALL = 9          # decisions in one checking call
 SOURCES = 8           # later sources shown per decision
 NEAR, CLOSE = 0.1, 0.18   # from here a source is about the same subject; from here it can replace the decision
 AGAIN = 28            # days until a due decision without evidence is asked about again
-SETTLED = 14          # a source this many days after the decision can show that it held
+SETTLED = 14          # the earliest check, in days after the decision
 VERDICTS = ("none", "held", "reversed")
 
 BIG = re.compile(r"\b(drop\w*|retire\w*|pivot\w*|stop\w*|quit\w*|clos(?:e|es|ed|ing) down|direction|position\w*|priorit\w+|"
@@ -71,7 +71,8 @@ Give one verdict per decision:
   the decision, or leave doubt.
 - "reversed": a later source shows that the person decided something else instead, gave it up, or did the opposite. Name
   that source in replaced_by. A detail that was refined is not a reversal.
-- "held": only for a decision marked DUE. A later source shows that it is still followed or that it worked.
+- "held": only for a decision marked DUE. A source from the day given there or later shows that it is still followed or
+  that it worked.
 
 "evidence" lists the sources that show it; without one the verdict is "none". why: one short sentence saying what the
 source shows, in English, and in Turkish as why_tr.
@@ -83,6 +84,12 @@ Return ONLY JSON: {"checks": [{"id": 1, "verdict": "none"}, {"id": 2, "verdict":
 
 def day_after(day: str, days: int) -> str:
     return (dt.date.fromisoformat(day) + dt.timedelta(days=days)).isoformat()
+
+
+def halfway(entry: dict) -> str:
+    """From here on a source can show that a decision held. One from its first weeks only shows that it was made."""
+    made, check = dt.date.fromisoformat(entry["date"]), dt.date.fromisoformat(entry["check"])
+    return (made + (check - made) / 2).isoformat()
 
 
 def words(text: str) -> set[str]:
@@ -259,7 +266,8 @@ def check(batch: list[dict], asker, redact) -> dict[str, dict] | None:
     parts = [CHECK, f"Today is {checks.today()}."]
     for i, job in enumerate(batch, 1):
         e = job["entry"]
-        parts.append(f"\n### {i}. {'DUE' if job['due'] else 'NOT DUE'}: {e['title']} (decided {e['date']})\n"
+        due = f"; held needs a source from {halfway(e)} on" if job["due"] else ""
+        parts.append(f"\n### {i}. {'DUE' if job['due'] else 'NOT DUE'}: {e['title']} (decided {e['date']}{due})\n"
                      f"Entry: {job['text'][:500]}\nIt worked if: {e['sign']}")
         for n, s in enumerate(job["sources"], 1):
             kind = s.get("kind", "") if s["type"] == "record" else s["type"]
@@ -293,7 +301,7 @@ def verdict(job: dict, answer: dict, redact) -> dict:
     if answer.get("verdict") == "reversed" and by and by["type"] == "record":
         return {**base, **said, "verdict": "reversed", "evidence": links, "replaced_by": by["ref"], "closed": by["day"]}
     if (answer.get("verdict") == "held" and job["due"]
-            and any(s["day"] >= day_after(entry["date"], SETTLED) for s in evidence)):
+            and any(s["day"] >= halfway(entry) for s in evidence)):
         return {**base, **said, "verdict": "held", "evidence": links, "closed": checks.today()}
     return base
 
