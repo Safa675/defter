@@ -128,6 +128,9 @@ def digest(conn: sqlite3.Connection, start: str, end: str) -> dict:
     places = c("""SELECT json_extract(payload,'$.moment') m, count(*) FROM event
                   WHERE kind IN ('photo','video') AND local_date BETWEEN ? AND ? AND m IS NOT NULL
                   GROUP BY m ORDER BY 2 DESC LIMIT 10""", (start, end)).fetchall()
+    tracks = c("""SELECT t.title, t.artist, count(*) FROM event e JOIN event_track et ON et.event_id=e.id
+                  JOIN track t ON t.id=et.track_id WHERE e.kind='play' AND e.local_date BETWEEN ? AND ?
+                  GROUP BY t.id ORDER BY 3 DESC, 1 LIMIT 15""", (start, end)).fetchall()
     cal = c("""SELECT local_date, title FROM event WHERE kind='calendar' AND local_date BETWEEN ? AND ?
                ORDER BY start_utc LIMIT 100""", (start, end)).fetchall()
     todos = c("""SELECT local_date, title, json_extract(payload,'$.done') FROM event
@@ -138,7 +141,7 @@ def digest(conn: sqlite3.Connection, start: str, end: str) -> dict:
     sleep = c("""SELECT avg(json_extract(payload,'$.asleep_min')) FROM event
                  WHERE kind='sleep' AND local_date BETWEEN ? AND ?""", (start, end)).fetchone()
     return {"start": start, "end": end, "counts": counts,
-            "photo_people": people, "places": places, "top_chats": chats,
+            "photo_people": people, "places": places, "top_chats": chats, "top_tracks": tracks,
             "calendar": cal, "todos": [{"date": d, "text": t, "done": bool(x) if x is not None else None}
                                        for d, t, x in todos],
             "health": {"avg_steps": round(health[0]) if health[0] else None, "days": health[1],

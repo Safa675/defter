@@ -612,6 +612,7 @@ def overview(
             "items": [
                 _macros_item(eff_vault),
                 source_cards.strava(conn, eff_life),
+                source_cards.youtube_music(conn, eff_life),
                 _photos_item(conn, tables, eff_life),
             ],
         },

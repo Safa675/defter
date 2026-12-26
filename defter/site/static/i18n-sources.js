@@ -29,6 +29,8 @@ I18N.extend({
     'act.type.Run': 'Run', 'act.type.Ride': 'Ride', 'act.type.Walk': 'Walk', 'act.type.Hike': 'Hike',
     'act.type.Swim': 'Swim', 'act.type.Workout': 'Workout', 'act.type.Weight Training': 'Weight training',
 
+    'tl.lane.music': 'Music',
+    'tl.unit.music': 'plays',
     'tl.lane.workout': 'Workout',
     'tl.unit.workout': 'activities',
     'tl.kind.workout': 'Workout',
@@ -60,6 +62,8 @@ I18N.extend({
     'act.type.Run': 'Koşu', 'act.type.Ride': 'Bisiklet', 'act.type.Walk': 'Yürüyüş', 'act.type.Hike': 'Doğa yürüyüşü',
     'act.type.Swim': 'Yüzme', 'act.type.Workout': 'Antrenman', 'act.type.Weight Training': 'Ağırlık',
 
+    'tl.lane.music': 'Müzik',
+    'tl.unit.music': 'dinleme',
     'tl.lane.workout': 'Spor',
     'tl.unit.workout': 'aktivite',
     'tl.kind.workout': 'Spor',

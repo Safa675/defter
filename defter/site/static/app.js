@@ -42,6 +42,7 @@ const LANES = [
   { key: 'photo',    label: 'Foto',    unit: 'foto',     color: 'photos' },
   { key: 'calendar', label: 'Takvim',  unit: 'etkinlik', color: 'calendar' },
   { key: 'workout', get label() { return I18N.t('tl.lane.workout'); }, get unit() { return I18N.t('tl.unit.workout'); }, color: 'workout' },
+  { key: 'music', get label() { return I18N.t('tl.lane.music'); }, get unit() { return I18N.t('tl.unit.music'); }, color: 'music' },
 ];
 const PIN_COLORS = ['pin1', 'pin2', 'pin3'];
 const HOUR_SPAN_DAYS = 3.2;
@@ -624,7 +625,7 @@ function resize() {
 
 function loadColors() {
   const C = S.colors;
-  for (const k of ['bg', 'bg2', 'bg3', 'line', 'line2', 'text', 'muted', 'accent', 'person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email', 'workout', 'era', 'milestone', 'pin1', 'pin2', 'pin3']) {
+  for (const k of ['bg', 'bg2', 'bg3', 'line', 'line2', 'text', 'muted', 'accent', 'person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email', 'workout', 'music', 'era', 'milestone', 'pin1', 'pin2', 'pin3']) {
     C[k] = css('--' + k);
   }
   C.catWin = css('--cat-win'); C.catWork = css('--cat-work'); C.catPersonal = css('--cat-personal');

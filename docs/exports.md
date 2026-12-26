@@ -25,3 +25,16 @@ the refresh), one row per activity, keyed by the Strava id in `source`. Your `no
 add by hand are kept. Fitness > Body & Gym lists the last 7 or 30 days; Nutrition shows activity beside intake and
 the net of intake − maintenance − activity. If your maintenance figure already includes training, that net counts
 the training twice.
+
+## YouTube Music
+
+1. At takeout.google.com choose **Deselect all**, then only **YouTube and YouTube Music**. Under its data types keep
+   only **history**, and under multiple formats set history to **JSON**.
+2. `defter life-unpack <takeout.zip>` copies the watch history into `data/private/life/youtube-music/`. Or put
+   `watch-history.json` / `watch-history.html` there yourself.
+
+Only entries filed under YouTube Music are imported, as `play` events with a track each. Takeout gives the start time
+only, so there is no play duration and no album, and skips cannot be told from full listens. Repeats of one track
+within 60 seconds count once. Titles must be worded in English or Turkish. Plays show on the timeline's music lane, and
+the `digest` tool returns a period's most played tracks. Some large JSON exports have been reported cut short; if the
+count looks low, export HTML as well and put both in the folder (the same play is counted once).
