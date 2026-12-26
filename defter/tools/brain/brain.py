@@ -10,6 +10,7 @@
                      Gemini CLI and Antigravity
   brain selftest     run the built-in tests in a temporary repo
   brain facts        find facts with two values in the notes and correct the wrong one (brain_facts.py)
+  brain decisions    pick the few big decisions and check later whether they held (brain_decisions.py)
   brain asset        binary files outside git, each with a text card in notes/files/ (brain_assets.py)
 
 Standard library only, Python 3.8+. Entries pass the extractor's redactor before they are written, so a secret that an
@@ -977,6 +978,16 @@ def cmd_facts(a, root: Path) -> int:
     return facts_module().cmd_facts(a, root, load_redactor(root), tool_path(root, "compile", "compile_core.py"))
 
 
+def decisions_module():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import brain_decisions
+    return brain_decisions
+
+
+def cmd_decisions(a, root: Path) -> int:
+    return decisions_module().cmd_decisions(a, root, load_redactor(root))
+
+
 # ---------------------------------------------------------------- main
 
 def main(argv=None) -> int:
@@ -1023,12 +1034,13 @@ def main(argv=None) -> int:
     assets_module().add_parser(sub, common)
     rollup_module().add_parser(sub, common)
     facts_module().add_parser(sub, common)
+    decisions_module().add_parser(sub, common)
 
     a = ap.parse_args(argv)
     root = Path(getattr(a, "repo", None) or repo_root())
     fn = {"add": cmd_add, "inbox": cmd_inbox, "consolidate": cmd_consolidate, "doctor": cmd_doctor,
           "skills": cmd_skills, "adapters": cmd_adapters, "vps-cache": cmd_vps_cache, "selftest": cmd_selftest,
-          "asset": cmd_asset, "rollup": cmd_rollup, "facts": cmd_facts}[a.cmd]
+          "asset": cmd_asset, "rollup": cmd_rollup, "facts": cmd_facts, "decisions": cmd_decisions}[a.cmd]
     try:
         return fn(a, root)
     except AssertionError as ex:

@@ -238,6 +238,15 @@ python3 defter/tools/brain/brain.py facts --undo ID  # put the old text back
 
 The list is under Brain → Corrections, with an undo button. An undone correction is not made again. The ledger is `checks/facts.json` in the vault; changes are only accepted on the computer that ran the check, because every other copy is overwritten by the sync.
 
+`brain decisions` keeps a short list of the big decisions. Once a month is over, the AI picks at most five of its filed decisions, each with a check date and a line on what would show that it worked. Plain code then looks for later records, commits and mail about the same subject. The verdict is "held", "reversed" or, by default, "no evidence yet"; a verdict that names no later source is dropped, and a decision that a later one replaces is closed on that day with a link to it.
+
+```bash
+python3 defter/tools/brain/brain.py decisions          # dry run: show the shortlist, no AI, nothing written
+python3 defter/tools/brain/brain.py decisions --apply  # pick, check and write the list, at most 6 AI calls
+```
+
+The list is under Brain → Decisions, where a verdict can be corrected or a decision taken off the list; the check never overwrites that. The ledger is `checks/decisions.json` in the vault.
+
 ## Verify
 
 ```sh
