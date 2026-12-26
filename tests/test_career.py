@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from defter import applications
 from defter.site import career
 
 TODAY = date(2027, 1, 20)
@@ -37,8 +38,15 @@ def mailbox(*mails):
     return conn
 
 
-def load(root, *mails, today=TODAY):
-    return career.finish(career.attach_mail(career.read(root), mailbox(*mails), today), today)
+def load(root, *mails, today=TODAY, **more):
+    return career.finish(career.add_automatic(career.read(root), mailbox(*mails), root, today, **more), today)
+
+
+def filed(root, ident, day, title, topic="career", kind="event"):
+    folder = root / "distillations" / day[:4]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{ident}.md").write_text(f'---\ntitle: "{title}"\nkind: {kind}\ntopic: {topic}\ndate: {day}\nid: {ident}\n---\n\nText.\n',
+                                        encoding="utf-8")
 
 
 def test_missing_ledger_is_empty_and_bad_rows_fail(tmp_path):
@@ -63,12 +71,12 @@ def test_mail_moves_a_lagging_status_forward_only(tmp_path):
                 ("2027-01-05", "Gamma <jobs@gamma.test>", "Video Mülakat Aşaması", ""),
                 ("2027-01-06", "Delta <jobs@delta.test>", "Thank you for your application", ""),
                 ("2027-01-07", "me <me@example.com>", "Re: gamma", "Unfortunately I am late", "out"))
-    got = {a["company"]: (a["status"], a["from_mail"]) for a in data["applications"]}
+    got = {a["company"]: (a["status"], bool(a["status_auto"])) for a in data["applications"]}
     assert got == {"Acme": ("applied", True), "Beta": ("rejected", True),
                    "Gamma": ("in_process", True), "Delta": ("offer", False)}
     gamma = next(a for a in data["applications"] if a["company"] == "Gamma")
-    assert [m["date"] for m in gamma["mails"]] == ["2027-01-05", "2027-01-07"] and gamma["days"] == 13
-    assert re.fullmatch(r"#records/3/[a-f0-9]{24}", gamma["mails"][0]["href"])
+    assert gamma["last_mail"]["date"] == gamma["last"] == "2027-01-07" and gamma["days"] == 13
+    assert re.fullmatch(r"#records/5/[a-f0-9]{24}", gamma["last_mail"]["href"])
 
 
 def test_second_application_does_not_inherit_the_first_rejection(tmp_path):
@@ -76,25 +84,91 @@ def test_second_application_does_not_inherit_the_first_rejection(tmp_path):
                            "2027-01-10,Acme,Analyst,job,applied,,acme,\n")
     rejection = ("2026-02-01", "Acme <jobs@acme.test>", "Update", "you were not selected")
     new, old = load(root, rejection, rejection)["applications"]
-    assert (new["status"], new["mails"]) == ("applied", [])
-    assert old["status"] == "rejected" and len(old["mails"]) == 1  # the same mail in two mailboxes counts once
+    assert (new["status"], new["last_mail"]) == ("applied", None)
+    assert old["status"] == "rejected" and old["last"] == "2026-02-01"
 
 
-def test_silence_unlisted_confirmations_and_past_deadlines(tmp_path):
+def test_silence_new_confirmations_and_past_deadlines(tmp_path):
     root = vault(tmp_path, "2026-11-01,Acme,Intern,internship,applied,,acme,\n"
+                           "2026-11-01,Delta,Intern,internship,in_process,,delta,\n"
                            "2027-01-02,Beta,Intern,internship,applied,,beta,\n",
                  info={"mail_ignore": ["contest"], "upcoming": [
                      {"title_en": "Undated"}, {"title_en": "Past", "date": "2027-01-19"},
                      {"title_en": "Next", "date": "2027-01-20"}]})
     data = load(root,
                 ("2027-01-12", "Omega <jobs@omega.test>", "Thanks for applying to Omega", ""),
-                ("2027-01-12", "Contest <hi@contest.test>", "Your application was received", ""),
+                ("2027-01-12", "Contest <hi@contest.test>", "Your job application was received", ""),
                 ("2027-01-12", "Omega <jobs@omega.test>", "Verify your account", "Thanks for applying"),
                 ("2026-10-01", "Old <jobs@old.test>", "Thanks for applying to Old", ""))
-    assert {a["company"]: a["status"] for a in data["applications"]} == {"Acme": "no_reply", "Beta": "applied"}
-    assert [m["title"] for m in data["unlisted"]] == ["Thanks for applying to Omega"]
+    # Before the ledger's first row the owner has already sorted things out, so nothing older is added.
+    assert {a["company"]: a["status"] for a in data["applications"]} == {
+        "Acme": "no_reply", "Delta": "in_process", "Beta": "applied", "Omega": "applied"}
+    omega = next(a for a in data["applications"] if a["company"] == "Omega")
+    assert applications.UNDO_KEY.fullmatch(omega["auto"]) and omega["open"]
     assert [u["title_en"] for u in data["upcoming"]] == ["Next", "Undated"]
     assert data["mail"] is True and load(root)["mail"] is False
+
+
+def test_automatic_changes_can_be_undone_and_are_listed(tmp_path):
+    root = vault(tmp_path, "2027-01-02,Beta,Intern,internship,applied,,beta,\n",
+                 info={"path": [{"lane": "work", "title_en": "Founder", "start": "2026"}]})
+    filed(root, "n1", "2027-01-10", "Liman 2027 competition: deadline 15 Feb 2027")
+    filed(root, "n2", "2027-01-11", "Won 1st place at the Liman Simulation Hackathon")
+    mails = [("2027-01-12", "Omega <jobs@omega.test>", "Thanks for applying to Omega", ""),
+             ("2027-01-13", "Beta <jobs@beta.test>", "Application update", "We regret to inform you")]
+    data = load(root, *mails)
+    beta = next(a for a in data["applications"] if a["company"] == "Beta")
+    keys = [next(a for a in data["applications"] if a["company"] == "Omega")["auto"], beta["status_auto"],
+            data["upcoming"][0]["auto"], data["path"][-1]["auto"]]
+    assert beta["status"] == "rejected" and [k.split(":")[0] for k in keys] == ["app", "status", "due", "path"]
+    assert "auto" not in data["path"][0] and data["undone"] == []
+    back = load(root, *mails, undone=dict.fromkeys(keys, ""))
+    assert [(a["company"], a["status"]) for a in back["applications"]] == [("Beta", "applied")]
+    assert back["upcoming"] == [] and len(back["path"]) == 1
+    assert sorted(u["key"] for u in back["undone"]) == sorted(keys)
+    assert next(u for u in back["undone"] if u["key"] == keys[1]) == {
+        "key": keys[1], "title": "Beta", "status": "rejected", "date": "2027-01-13"}
+
+
+def test_full_text_decides_a_status_the_excerpt_leaves_open(tmp_path):
+    root = vault(tmp_path, "2027-01-02,Beta,Intern,internship,applied,,beta,\n")
+    update = ("2027-01-13", "Beta <jobs@beta.test>", "Application update", "Dear candidate, thank you for your time")
+    key = applications.mail_key("2027-01-13T10:00:00Z", update[2], update[1])
+    assert load(root, update)["applications"][0]["status"] == "applied"
+    assert load(root, update, texts={key: "Thank you. You were not selected."})["applications"][0]["status"] == "rejected"
+
+
+def test_an_accepted_programme_is_settled_and_a_job_offer_is_open(tmp_path):
+    root = vault(tmp_path, "2027-01-02,Beta,Intern,internship,offer,,beta,\n2027-01-02,Liman,,accelerator,offer,,liman,\n")
+    assert {a["company"]: (a["group"], a["open"]) for a in load(root)["applications"]} == {
+        "Beta": ("job", True), "Liman": ("program", False)}
+
+
+def test_undo_endpoint_stores_only_valid_keys(tmp_path, monkeypatch):
+    from test_web import Decisions, Store, login, req, running_server
+
+    from defter.timeline import db
+
+    root = vault(tmp_path / "vault", "2027-01-02,Beta,Intern,internship,applied,,beta,\n")
+    monkeypatch.setenv("BRAIN_REPO", str(root))
+    monkeypatch.setenv("CFV_DATA", str(tmp_path / "data"))
+    store = Store(db.init_db(tmp_path / "test.sqlite"), Decisions(tmp_path / "decisions.sqlite"),
+                  require_synthetic=False, life_dir=tmp_path / "life")
+    with running_server(store, tmp_path) as port:
+        response, _ = login(port)
+        headers = {"Cookie": response.getheader("Set-Cookie").split(";", 1)[0], "Origin": f"http://127.0.0.1:{port}",
+                   "Content-Type": "application/json"}
+        response, body = req(port, "GET", "/api/career", headers=headers)
+        assert response.status == 200 and [a["company"] for a in json.loads(body)["applications"]] == ["Beta"]
+
+        def undo(key, value):
+            return req(port, "POST", "/api/career/undo", json.dumps({"key": key, "undone": value}), headers)[0].status
+        path = applications.undone_path(tmp_path / "data")
+        assert undo("app:0123456789abcdef", True) == 200 and list(applications.read_undone(path)) == ["app:0123456789abcdef"]
+        assert undo("app:0123456789abcdef", False) == 200 and applications.read_undone(path) == {}
+        assert undo("app:../../x", True) == 400
+        assert req(port, "POST", "/api/career/undo", "{}", {**headers, "Cookie": ""})[0].status == 401
+    assert (root / career.FOLDER / "applications.csv").read_text(encoding="utf-8").count("\n") == 2  # the ledger is never written
 
 
 def test_failed_courses_earn_no_credit(tmp_path):

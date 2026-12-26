@@ -30,6 +30,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
+from defter import applications
+from defter.mail import application_texts
 from defter.timeline import db
 from defter.site import auth as authmod
 from defter.site import blood_pressure, career, connections, health, macros, mail_view, progress, protocol, record_search
@@ -44,6 +46,7 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "career.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
+undo_lock = threading.Lock()
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
 
 CSP_APP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -492,7 +495,8 @@ def make_handler(app: App):
                 try:
                     data = career.read(Path(vault))
                     with closing(s.checked_conn()) as conn:
-                        career.attach_mail(data, conn, today)
+                        career.add_automatic(data, conn, Path(vault), today, texts=application_texts(db.data_dir() / "life"),
+                                             undone=applications.read_undone(applications.undone_path(db.data_dir())))
                     return self.json(career.finish(data, today))
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, csv.Error):
                     return self.json({"error": "Career records could not be read."}, 503)
@@ -576,6 +580,12 @@ def make_handler(app: App):
             m = re.fullmatch(r"/api/decision/(\d+)/undo", path)
             if m:
                 return self.json({"ok": s.decisions.undo(int(m.group(1)))})
+            if path == "/api/career/undo":
+                if s.require_synthetic or s.model().synthetic:
+                    return self.json({"error": "yok"}, 404)
+                with undo_lock:
+                    applications.write_undone(applications.undone_path(db.data_dir()), str(d["key"]), d["undone"] is True)
+                return self.json({"ok": True})
             if path == "/api/link":
                 return self.json({"id": s.link_people(int(d["a"]), int(d["b"]))})
             return self.json({"error": "yok"}, 404)
