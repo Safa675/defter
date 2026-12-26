@@ -1,6 +1,7 @@
 'use strict';
 
-// Lists that the weekly check writes: facts corrected in the notes. They share the Brain tab with the record views.
+// Lists that the weekly checks write: facts corrected in the notes, and big decisions with what became of them. They
+// share the Brain tab with the record views.
 (() => {
   const panel = $('#brain-checks'), form = $('#notes-form'), columns = $('.record-columns', $('#notes'));
   const buttons = [...document.querySelectorAll('[data-brain-check]')];
@@ -9,7 +10,7 @@
   let view = null;
 
   const link = (item, text) => item.link ? `<a href="${esc(item.link)}">${esc(text)}</a>` : `<span>${esc(text)}</span>`;
-  const file = path => path.startsWith('distillations/') ? tr('checks.record')
+  const file = path => path.startsWith('distillations/') ? tr('checks.type.record')
     : path.startsWith('core/') ? tr('checks.profile') : path.replace(/^notes\//, '').replace(/\.md$/, '');
   const day = d => d ? `<time datetime="${esc(d)}">${esc(fmtD(d))}</time>` : '';
 
@@ -52,7 +53,48 @@
         <ul class="check-list">${open.map(unclear).join('')}</ul>` : ''}`;
   }
 
-  const VIEWS = { corrections };
+  // ---------------------------------------------------------------- decisions
+  const VERDICTS = ['none', 'held', 'reversed'];
+  const source = x => `${link(x, x.title)} <span class="check-note">${tr('checks.type.' + x.type)} · ${day(x.day)}</span>`;
+  const row = (key, html) => html ? `<dt>${tr(key)}</dt><dd>${html}</dd>` : '';
+
+  function decision(e, editable) {
+    const open = e.verdict === 'none', by = e.verdict === 'reversed' && e.evidence.find(x => x.replaces);
+    const others = e.evidence.filter(x => x !== by);
+    const facts = row('checks.decisions.reason', esc(pick(e, 'reason')))
+      + (open ? row('checks.decisions.sign', esc(pick(e, 'sign'))) + row('checks.decisions.check', day(e.check)) : '')
+      + (open || e.owner ? '' : row('checks.decisions.why', esc(pick(e, 'why'))))
+      + (by ? row('checks.decisions.replaced', source(by)) : '')
+      + (open || !others.length ? '' : row('checks.decisions.evidence', others.map(source).join('<br>')));
+    const verdict = editable ? `<label class="check-note">${tr('checks.decisions.set')}
+        <select data-verdict="${esc(e.id)}">${VERDICTS.map(v =>
+          `<option value="${v}"${v === e.verdict ? ' selected' : ''}>${tr('checks.verdict.' + v)}</option>`).join('')}${
+          e.owner ? `<option value="auto">${tr('checks.verdict.auto')}</option>` : ''}</select></label>` : '';
+    return `<li>
+      <div class="check-head"><strong>${link(e, pick(e, 'title'))}</strong>
+        <span class="note-tag check-${e.verdict}">${tr('checks.verdict.' + e.verdict)}</span>${day(e.date)}</div>
+      <dl class="check-change check-facts">${facts}</dl>
+      <div class="check-foot">
+        ${e.owner ? `<span class="check-note">${esc(tr('checks.decisions.owner', { date: fmtD(e.owner) }))}</span>` : ''}
+        ${verdict}
+        ${editable ? `<button type="button" data-remove="${esc(e.id)}">${tr('checks.decisions.remove')}</button>` : ''}
+      </div>
+    </li>`;
+  }
+
+  function decisions(data) {
+    const on = data.entries.filter(e => !e.removed), off = data.entries.filter(e => e.removed);
+    const counts = ['held', 'reversed', 'none'].map(v =>
+      `${tr('checks.verdict.' + v)}: ${on.filter(e => e.verdict === v).length}`).join(' · ');
+    return `<p class="muted">${tr('checks.decisions.intro')}</p>
+      ${on.length ? `<p class="check-note">${counts}</p><ul class="check-list">${on.map(e => decision(e, data.editable)).join('')}</ul>`
+        : `<p class="muted">${tr('checks.decisions.none')}</p>`}
+      ${off.length ? `<details class="check-removed"><summary>${tr('checks.decisions.removed')} (${off.length})</summary>
+        <ul class="check-list">${off.map(e => `<li><div class="check-foot"><span class="check-note">${esc(pick(e, 'title'))}</span>
+          ${data.editable ? `<button type="button" data-restore="${esc(e.id)}">${tr('checks.decisions.restore')}</button>` : ''}</div></li>`).join('')}</ul></details>` : ''}`;
+  }
+
+  const VIEWS = { corrections, decisions };
 
   // ---------------------------------------------------------------- showing and changing
   function render() {
@@ -100,7 +142,16 @@
       }
       button.textContent = tr('checks.saving');
       change('corrections/undo', { id: button.dataset.undo }, button.closest('li'));
+    } else if (button?.dataset.remove) {
+      change('decisions/remove', { id: button.dataset.remove, removed: true }, button.closest('li'));
+    } else if (button?.dataset.restore) {
+      change('decisions/remove', { id: button.dataset.restore, removed: false }, button.closest('li'));
     }
+  });
+
+  panel.addEventListener('change', event => {
+    const select = event.target.closest('select[data-verdict]');
+    if (select) change('decisions/verdict', { id: select.dataset.verdict, verdict: select.value }, select.closest('li'));
   });
 
   function show(next) {

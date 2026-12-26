@@ -1255,7 +1255,7 @@ const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
 const CAREER_HASH = /^#career\/(path|applications|education)$/;
 const LEGACY_HEALTH_HASH = /^#fitness\/(health|bp)$/;
 const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
-const BRAIN_CHECK_HASH = /^#notes\/(corrections)$/;
+const BRAIN_CHECK_HASH = /^#notes\/(corrections|decisions)$/;
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 

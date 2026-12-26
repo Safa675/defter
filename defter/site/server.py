@@ -496,13 +496,13 @@ def make_handler(app: App):
                     return self.json(career.finish(data, today))
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, csv.Error):
                     return self.json({"error": "Career records could not be read."}, 503)
-            if path == "/api/brain/corrections":
+            if path in ("/api/brain/corrections", "/api/brain/decisions"):
                 vault = self.private_vault()
                 if not vault:
                     return self.json(brain_checks.empty())
                 try:
                     with closing(s.checked_conn()) as conn:
-                        return self.json(brain_checks.read_facts(vault, conn))
+                        return self.json(brain_checks.READ[path.rsplit("/", 1)[1]](vault, conn))
                 except (OSError, ValueError, KeyError, TypeError):
                     return self.json({"error": "The list could not be read."}, 503)
             if path == "/api/records":
@@ -589,6 +589,10 @@ def make_handler(app: App):
                 return self.json({"id": s.link_people(int(d["a"]), int(d["b"]))})
             if path == "/api/brain/corrections/undo":
                 return self.brain_change(lambda vault: brain_checks.undo_fact(vault, str(d["id"])))
+            if path == "/api/brain/decisions/verdict":
+                return self.brain_change(lambda vault: brain_checks.correct_decision(vault, str(d["id"]), verdict=str(d["verdict"])))
+            if path == "/api/brain/decisions/remove":
+                return self.brain_change(lambda vault: brain_checks.correct_decision(vault, str(d["id"]), removed=bool(d["removed"])))
             return self.json({"error": "yok"}, 404)
 
         def private_vault(self) -> Path | None:
