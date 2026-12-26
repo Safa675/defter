@@ -26,96 +26,85 @@ const loadCareer = (() => {
   const inDays = n => n === 0 ? tr('career.today') : n === 1 ? tr('career.tomorrow') : tr('career.in_days', { n });
   const agoDays = n => n === 0 ? tr('career.today') : n === 1 ? tr('career.yesterday') : tr('career.days_ago', { n });
 
-  // ---------------------------------------------------------------- path
-  function renderUpcoming(items) {
-    $('#career-upcoming-section').hidden = !items.length;
-    $('#career-upcoming').innerHTML = items.map(u => `<li>
+  // Rows that mail or a filed record added say so, and one click takes them back.
+  const undoButton = (key, label) => `<button type="button" class="link" data-undo="${esc(key)}">${tr(label)}</button>`;
+  const autoMark = (item, label) => item.auto ? `<small class="career-auto">${tr('career.auto')}${
+    item.href ? ` · <a href="${esc(item.href)}">${tr('career.note_link')}</a>` : ''} · ${undoButton(item.auto, label)}</small>` : '';
+
+  // ---------------------------------------------------------------- deadlines
+  const SHORT = 3;  // on a phone the rest waits behind a button, so open applications stay on the first screen
+
+  function renderDeadlines(items) {
+    $('#career-due').innerHTML = items.map(u => `<li>
       <span class="career-when">${u.date ? `<strong>${esc(fmtD(u.date))}</strong><small>${esc(inDays(daysTo(u.date)))}</small>`
         : `<strong>${tr('career.no_date')}</strong>`}</span>
-      <span class="career-what"><strong>${esc(pick(u, 'title'))}</strong><small>${esc(pick(u, 'note'))}</small></span>
-    </li>`).join('');
-  }
-
-  function renderPath(items) {
-    const box = $('#career-path');
-    const timed = items.filter(i => i.start);
-    if (!timed.length) { box.innerHTML = `<p class="muted">${tr('career.path_empty')}</p>`; return; }
-    const now = Date.now();
-    const t0 = Math.min(...timed.map(i => startOf(i.start)));
-    const t1 = Math.max(now, ...timed.map(i => i.end ? endOf(i.end) : startOf(i.start))) + 45 * DAY;
-    const x = t => 1000 * (t - t0) / (t1 - t0);
-    const years = [];
-    for (let y = new Date(t0).getUTCFullYear(); Date.UTC(y, 0, 1) < t1; y++) if (Date.UTC(y, 0, 1) >= t0) years.push(y);
-    const grid = years.map(y => `<line class="career-grid" x1="${x(Date.UTC(y, 0, 1)).toFixed(1)}" x2="${x(Date.UTC(y, 0, 1)).toFixed(1)}" y1="0" y2="20"/>`).join('')
-      + `<line class="career-today" x1="${x(now).toFixed(1)}" x2="${x(now).toFixed(1)}" y1="0" y2="20"/>`;
-    const bar = item => {
-      if (!item.start) return '';
-      const a = x(startOf(item.start));
-      const b = x(item.current ? now : item.end ? endOf(item.end) : startOf(item.start));
-      const w = Math.max(9, b - a);
-      const ahead = item.current && item.end ? `<rect class="career-ahead" x="${b.toFixed(1)}" y="5" width="${Math.max(0, x(endOf(item.end)) - b).toFixed(1)}" height="10"/>` : '';
-      return `<rect class="career-bar" x="${(w === 9 ? a - 4 : a).toFixed(1)}" y="5" width="${w.toFixed(1)}" height="10"/>${ahead}`;
-    };
-    const order = i => i.current ? Infinity : i.end ? endOf(i.end) : startOf(i.start);
-    const sorted = [...items].sort((a, b) => order(b) - order(a) || startOf(b.start || b.end) - startOf(a.start || a.end));
-    box.innerHTML = `<div class="career-axis" aria-hidden="true"><span></span><div>${years.map(y => `<span data-x="${x(Date.UTC(y, 0, 1)) / 10}">${y}</span>`).join('')}</div></div>
-      <ol>${sorted.map(item => `<li class="lane-${esc(item.lane)}">
-        <div class="career-entry">
-          <span class="career-meta"><i></i>${tr('career.lane.' + item.lane)} · ${esc(period(item))}</span>
-          <strong>${esc(pick(item, 'title'))}</strong>
-          <span>${esc(pick(item, 'org'))}</span>
-          ${pick(item, 'detail') ? `<small>${esc(pick(item, 'detail'))}</small>` : ''}
-        </div>
-        <svg class="career-track" viewBox="0 0 1000 20" preserveAspectRatio="none" aria-hidden="true">
-          <title>${esc(`${pick(item, 'title')} · ${period(item)}`)}</title>${grid}${bar(item)}</svg>
-      </li>`).join('')}</ol>`;
-    // The content policy blocks inline style attributes, so positions are set from script.
-    for (const el of box.querySelectorAll('[data-x]')) el.style.left = el.dataset.x + '%';
+      <span class="career-what"><strong>${esc(pick(u, 'title'))}</strong>${pick(u, 'note') ? `<small>${esc(pick(u, 'note'))}</small>` : ''}${autoMark(u, 'career.remove')}</span>
+    </li>`).join('') || `<li class="muted">${tr('career.due_empty')}</li>`;
+    const more = $('#career-due-more');
+    more.hidden = items.length <= SHORT || $('#career-due').classList.contains('all');
+    more.textContent = tr('career.due_more', { n: items.length - SHORT });
   }
 
   // ---------------------------------------------------------------- applications
+  const statusName = a => tr(a.status === 'offer' && a.group === 'program' ? 'career.st.accepted' : 'career.st.' + a.status);
+
   function appRow(a) {
-    const last = a.mails.at(-1);
+    const last = a.last_mail;
+    // One mail can both open and close an application; removing the row then undoes the status too.
+    const ownStatus = a.status_auto && a.status_auto.split(':')[1] !== (a.auto || '').split(':')[1];
     return `<li>
       <div class="career-app-main">
         <strong>${esc(a.company)}</strong>
-        <span>${esc(a.role || tr('career.role_unknown'))}</span>
+        ${a.role ? `<span>${esc(a.role)}</span>` : ''}
         ${a.note ? `<small>${esc(a.note)}</small>` : ''}
+        ${autoMark(a, 'career.remove')}
       </div>
       <div class="career-app-state">
-        <span class="proto-pill app-${esc(a.status)}">${tr('career.st.' + a.status)}</span>
-        ${a.from_mail ? `<small>${tr('career.from_mail')}</small>` : ''}
+        <span class="proto-pill app-${esc(a.status)}">${statusName(a)}</span>
+        ${ownStatus ? `<small class="career-auto">${tr('career.auto')} · ${undoButton(a.status_auto, 'career.undo')}</small>` : ''}
       </div>
       <div class="career-app-dates">
-        <span>${esc(fmtD(a.date))} <small>${esc(a.channel)}</small></span>
-        ${last ? `<a href="${esc(last.href)}" title="${esc(last.title)}">${tr('career.last_mail', { date: fmtD(last.date) })}</a>`
-          : `<small>${tr(cache.mail ? 'career.no_mail' : 'career.mail_off')}</small>`}
+        <span>${esc(fmtD(a.date))}${a.channel ? ` <small>${esc(a.channel)}</small>` : ''}</span>
+        ${last ? `<a href="${esc(last.href)}" title="${esc(last.title)}">${tr('career.last_mail', { date: fmtD(last.date) })}</a>` : ''}
         ${a.open && a.last !== a.date ? `<small>${esc(tr('career.waiting', { when: agoDays(a.days) }))}</small>` : ''}
       </div>
     </li>`;
   }
 
-  function kpi(label, value, sub) {
-    return `<div class="conn-kpi"><span class="conn-kpi-label">${label}</span><span class="conn-kpi-val">${value}</span><span class="conn-kpi-sub">${sub}</span></div>`;
-  }
+  const appGroups = apps => ['job', 'program'].map(g => [g, apps.filter(a => a.group === g)]).filter(([, rows]) => rows.length)
+    .map(([g, rows]) => `<h3 class="career-group">${tr('career.group.' + g)} <span>${rows.length}</span></h3>
+      <ul class="career-list career-apps">${rows.map(appRow).join('')}</ul>`).join('');
 
   function renderApplications(data) {
-    const apps = data.applications, open = apps.filter(a => a.open), closed = apps.filter(a => !a.open);
-    const count = (...st) => apps.filter(a => st.includes(a.status)).length;
-    $('#career-app-kpis').innerHTML = kpi(tr('career.kpi.waiting'), count('applied'), tr('career.kpi.waiting_sub'))
-      + kpi(tr('career.kpi.process'), count('in_process', 'offer'), tr('career.kpi.process_sub'))
-      + kpi(tr('career.kpi.rejected'), count('rejected'), tr('career.kpi.rejected_sub', { n: count('answered') }))
-      + kpi(tr('career.kpi.silent'), count('no_reply'), tr('career.kpi.silent_sub'));
+    const open = data.applications.filter(a => a.open), closed = data.applications.filter(a => !a.open);
     const rank = { offer: 0, in_process: 1, draft: 2, applied: 3 };
     open.sort((a, b) => rank[a.status] - rank[b.status] || b.last.localeCompare(a.last));
+    closed.sort((a, b) => b.last.localeCompare(a.last));
     $('#career-open-meta').textContent = tr('career.count', { n: open.length });
-    $('#career-open').innerHTML = open.map(appRow).join('') || `<li class="muted">${tr('career.open_empty')}</li>`;
-    $('#career-closed-meta').textContent = tr('career.count', { n: closed.length });
-    $('#career-closed').innerHTML = closed.map(appRow).join('');
+    $('#career-mail-off').hidden = data.mail;
+    $('#career-open').innerHTML = appGroups(open) || `<p class="muted">${tr('career.open_empty')}</p>`;
+    const totals = new Map();
+    for (const a of closed) totals.set(statusName(a), (totals.get(statusName(a)) || 0) + 1);
+    $('#career-closed-meta').textContent = [...totals].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${name}: ${n}`).join(' · ');
+    $('#career-closed').innerHTML = appGroups(closed);
     $('#career-closed-section').hidden = !closed.length;
-    $('#career-unlisted-section').hidden = !data.unlisted.length;
-    $('#career-unlisted').innerHTML = data.unlisted.map(m => `<li><a href="${esc(m.href)}">${esc(m.title)}</a>
-      <small>${esc(m.from)} · ${esc(fmtD(m.date))}</small></li>`).join('');
+    $('#career-undone-section').hidden = !data.undone.length;
+    $('#career-undone-title').textContent = tr('career.undone', { n: data.undone.length });
+    $('#career-undone').innerHTML = data.undone.map(u => `<li>
+      <span class="career-what"><strong>${esc(u.title)}</strong><small>${u.status ? `${tr('career.st.' + u.status)} · ` : ''}${esc(fmtPart(u.date))}</small></span>
+      <button type="button" class="link" data-restore="${esc(u.key)}">${tr('career.restore')}</button></li>`).join('');
+  }
+
+  // ---------------------------------------------------------------- path
+  function renderPath(items) {
+    const order = i => i.current ? Infinity : i.end ? endOf(i.end) : startOf(i.start);
+    const sorted = [...items].sort((a, b) => order(b) - order(a) || startOf(b.start || b.end) - startOf(a.start || a.end));
+    $('#career-path').innerHTML = sorted.map(item => `<li class="lane-${esc(item.lane)}">
+      <span class="career-when"><strong>${esc(period(item))}</strong><small class="career-lane"><i></i>${tr('career.lane.' + item.lane)}</small></span>
+      <span class="career-what"><strong>${esc(pick(item, 'title'))}</strong>
+        ${pick(item, 'org') ? `<span>${esc(pick(item, 'org'))}</span>` : ''}
+        ${pick(item, 'detail') ? `<small>${esc(pick(item, 'detail'))}</small>` : ''}${autoMark(item, 'career.remove')}</span>
+    </li>`).join('') || `<li class="muted">${tr('career.path_empty')}</li>`;
   }
 
   // ---------------------------------------------------------------- education
@@ -154,6 +143,9 @@ const loadCareer = (() => {
       <p class="muted">${left ? tr('career.ects_note', { left, retake: ed.retakes.reduce((s, c) => s + c.ects, 0) }) : tr('career.ects_done')}</p></section>`;
   }
 
+  const kpi = (label, value, sub) =>
+    `<div class="conn-kpi"><span class="conn-kpi-label">${label}</span><span class="conn-kpi-val">${value}</span><span class="conn-kpi-sub">${sub}</span></div>`;
+
   function renderEducation(ed) {
     const box = $('#career-education');
     if (!ed) { box.innerHTML = `<p class="muted">${tr('career.edu_empty')}</p>`; return; }
@@ -181,9 +173,9 @@ const loadCareer = (() => {
     const updated = $('#career-updated');
     updated.hidden = !cache.updated;
     if (cache.updated) updated.textContent = tr('career.updated', { date: fmtD(cache.updated) });
-    renderUpcoming(cache.upcoming);
-    renderPath(cache.path);
+    renderDeadlines(cache.upcoming);
     renderApplications(cache);
+    renderPath(cache.path);
     renderEducation(cache.education);
   }
 
@@ -196,7 +188,7 @@ const loadCareer = (() => {
       const data = await api('/api/career', { signal: current.signal });
       if (current.signal.aborted) return;
       cache = data;
-      const any = data.path.length || data.applications.length || data.education;
+      const any = data.path.length || data.applications.length || data.upcoming.length || data.undone.length || data.education;
       status.hidden = !!any;
       if (!any) status.textContent = tr('career.empty');
       $('#career-body').hidden = !any;
@@ -209,7 +201,32 @@ const loadCareer = (() => {
     }
   }
 
+  const done = $('#career-done');
+
+  async function setUndone(button, key, undone) {
+    button.disabled = true;
+    try {
+      await post('/api/career/undo', { key, undone });
+      await load();
+      done.textContent = tr(undone ? 'career.undo_done' : 'career.restore_done');
+    } catch (error) {
+      button.disabled = false;
+      done.textContent = tr('career.undo_error');
+    }
+    done.hidden = false;
+    done.focus({ preventScroll: true });  // the button that was clicked is gone; the message sticks to the top
+  }
+
+  $('#career-body').addEventListener('click', event => {
+    const button = event.target.closest('[data-undo], [data-restore]');
+    if (button) setUndone(button, button.dataset.undo || button.dataset.restore, 'undo' in button.dataset);
+  });
+  $('#career-due-more').addEventListener('click', event => {
+    $('#career-due').classList.add('all');
+    event.currentTarget.hidden = true;
+  });
+  for (const tab of document.querySelectorAll('[data-career-subtab]')) tab.addEventListener('click', () => { done.hidden = true; });
   retry.addEventListener('click', load);
-  window.addEventListener('defter:lang', render);
+  window.addEventListener('defter:lang', () => { done.hidden = true; render(); });
   return load;
 })();

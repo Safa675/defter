@@ -26,14 +26,31 @@ Google Keep notes. To refresh Keep from a Takeout export, run
 `defter refresh --life` command with the same life folder and database. The
 import keeps text, checklists, labels, and pinned or archived status.
 
-Open **Kariyer** at `http://localhost:3050/#career` for the career path, job
-applications and education. It reads `applications.csv`, `courses.csv` and
-`career.json` from `notes/personal/career/` in the vault selected by `BRAIN_REPO`
-whenever the tab opens. Mail in the database moves an application forward
-(received, in process, rejected) but never back, and an application with no news
-for 45 days counts as unanswered. Confirmation mails from the last 60 days that
-match no row are listed separately, so a forgotten application still shows up. The
-synthetic demo serves an empty ledger.
+Open **Kariyer** at `http://localhost:3050/#career`. It starts with deadlines and
+open applications, then closed ones; the career path and education are the next two
+tabs. It reads `applications.csv`, `courses.csv` and `career.json` from
+`notes/personal/career/` in the vault selected by `BRAIN_REPO` whenever the tab opens.
+
+The page keeps itself up to date from two sources, with fixed rules in Turkish and
+English and no model:
+
+- **Mail in the database.** A confirmation adds an application; an answer moves it
+  to in process, rejected or accepted. Newsletters, job alerts and shop, bank or
+  ticket mail add nothing. An application with no news for 45 days counts as
+  unanswered. Accelerators, grants and competitions form their own group.
+- **Records filed under `distillations/`.** They add applications that sent no mail,
+  deadlines and path entries.
+
+These rows are worked out on every page load and never written into `applications.csv`,
+so a row an agent adds there simply takes over the automatic one. Each is marked
+automatic and can be removed or undone; the page stores only that choice, in
+`config/career-undone.json` in the data folder, and lists it for restoring.
+
+The database keeps the first 200 characters of a mail, and a verdict often comes later.
+`defter mail-sync` therefore also fetches the full text of mail that belongs to an
+application, read-only, into `applications.jsonl` next to that account's mail in the
+life folder. `--vault` names the vault with `applications.csv` (default `BRAIN_REPO`).
+The synthetic demo serves an empty ledger.
 
 Open **Fitness** at `http://localhost:3050/#fitness` to compare today’s intake with
 your targets. Select a date in the month calendar for meal details, and scroll

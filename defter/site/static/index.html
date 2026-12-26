@@ -305,8 +305,8 @@
           <p id="career-updated" class="muted" hidden></p>
         </div>
         <div class="fitness-subtabs" role="tablist" aria-label="Career sections">
-          <button type="button" role="tab" data-career-subtab="path" class="on" aria-selected="true" data-i18n="career.tab.path">Path</button>
-          <button type="button" role="tab" data-career-subtab="applications" aria-selected="false" data-i18n="career.tab.applications">Applications</button>
+          <button type="button" role="tab" data-career-subtab="applications" class="on" aria-selected="true" data-i18n="career.tab.applications">Applications</button>
+          <button type="button" role="tab" data-career-subtab="path" aria-selected="false" data-i18n="career.tab.path">Path</button>
           <button type="button" role="tab" data-career-subtab="education" aria-selected="false" data-i18n="career.tab.education">Education</button>
         </div>
       </header>
@@ -314,33 +314,38 @@
       <p id="career-status" role="status"></p>
       <button id="career-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
       <div id="career-body" hidden>
-        <div data-career-panel="path" role="tabpanel">
-          <section id="career-upcoming-section" aria-labelledby="career-upcoming-title">
-            <h2 id="career-upcoming-title" class="macro-days-title career-first" data-i18n="career.upcoming">Coming up</h2>
-            <ul id="career-upcoming" class="career-list"></ul>
-          </section>
-          <h2 class="macro-days-title" data-i18n="career.path_title">So far</h2>
-          <div id="career-path" class="career-path"></div>
-        </div>
-
-        <div data-career-panel="applications" role="tabpanel" hidden>
-          <div id="career-app-kpis" class="conn-kpis"></div>
-          <div class="macro-section-head">
-            <h2 class="macro-days-title" data-i18n="career.open_title">Open</h2>
-            <span id="career-open-meta" class="muted"></span>
+        <p id="career-done" class="muted" role="status" tabindex="-1" hidden></p>
+        <div data-career-panel="applications" role="tabpanel">
+          <div class="career-now">
+            <section aria-labelledby="career-due-title">
+              <h2 id="career-due-title" class="macro-days-title career-first" data-i18n="career.due_title">Deadlines</h2>
+              <ul id="career-due" class="career-list"></ul>
+              <button id="career-due-more" type="button" class="link" hidden></button>
+            </section>
+            <section aria-labelledby="career-open-title">
+              <div class="macro-section-head career-first">
+                <h2 id="career-open-title" class="macro-days-title" data-i18n="career.open_title">Open applications</h2>
+                <span id="career-open-meta" class="muted"></span>
+              </div>
+              <p id="career-mail-off" class="muted" data-i18n="career.mail_off" hidden>Mail is on the laptop only, so statuses may be older here.</p>
+              <div id="career-open"></div>
+            </section>
           </div>
-          <ul id="career-open" class="career-list career-apps"></ul>
-          <section id="career-unlisted-section" hidden>
-            <h2 class="macro-days-title" data-i18n="career.unlisted_title">In your mail, not in this list</h2>
-            <ul id="career-unlisted" class="career-list career-unlisted"></ul>
-          </section>
-          <section id="career-closed-section">
+          <section id="career-closed-section" aria-labelledby="career-closed-title">
             <div class="macro-section-head">
-              <h2 class="macro-days-title" data-i18n="career.closed_title">Closed</h2>
+              <h2 id="career-closed-title" class="macro-days-title" data-i18n="career.closed_title">Closed</h2>
               <span id="career-closed-meta" class="muted"></span>
             </div>
-            <ul id="career-closed" class="career-list career-apps"></ul>
+            <div id="career-closed"></div>
           </section>
+          <details id="career-undone-section" class="career-undone" hidden>
+            <summary id="career-undone-title"></summary>
+            <ul id="career-undone" class="career-list"></ul>
+          </details>
+        </div>
+
+        <div data-career-panel="path" role="tabpanel" hidden>
+          <ul id="career-path" class="career-list career-path"></ul>
         </div>
 
         <div id="career-education" data-career-panel="education" role="tabpanel" hidden></div>

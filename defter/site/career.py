@@ -1,65 +1,24 @@
-"""Read the private career ledger and match job applications to the mail that proves them."""
+"""The Career tab: the private ledger, plus what mail and filed records add to it (rules in `defter.applications`)."""
 
-import csv
 import json
 import re
 import sqlite3
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
+from defter import applications
+from defter.applications import WAITING, read_ledger, read_rows
 from defter.site.record_search import email_text, source_key
 
 FOLDER = Path("notes/personal/career")
-STATUSES = ("draft", "applied", "in_process", "offer", "answered", "rejected", "no_reply", "withdrawn")
-WAITING = ("draft", "applied", "in_process")
-SILENT_DAYS = 45      # an application this long without any mail reads as "no reply"
-UNLISTED_DAYS = 60    # how far back to look for confirmations missing from the ledger
+SILENT_DAYS = 45      # an application this long without any news reads as "no reply"
 POINTS = {"AA": 4.0, "BA": 3.5, "BB": 3.0, "CB": 2.5, "CC": 2.0, "DC": 1.5, "DD": 1.0, "FF": 0.0}
 FAILED = {"FF", "NA"}
 PARTIAL_DATE = re.compile(r"\d{4}(-\d{2}(-\d{2})?)?")
 
-# Stored mail is the subject plus a short excerpt, so these match the opening lines of each kind of mail.
-NOISE = re.compile(r"confirm your identity|verify your|one-time|password|job recommendations|"
-                   r"profile .*(created|deleted)|hoş geldin", re.I)
-REJECTED = re.compile(r"regret to inform|decided not to|not selected|(move|moving) forward with other|sorry to say|"
-                      r"unfortunately|maalesef|olumsuz", re.I)
-STEP = re.compile(r"assessment|interview|mülakat|teknik test|casebot|ingilizce testi", re.I)
-RECEIVED = re.compile(r"application (was |has been )?(submitted|received|sent)|thank(s| you) for (applying|submitting|"
-                      r"your application)|received your (application|cv)|başvurun(uz)? (tamam|alın)|başvurunu(zu)? aldık|"
-                      r"your application (at|was|will)", re.I)
-
 
 def empty() -> dict:
-    return {"updated": "", "path": [], "upcoming": [], "applications": [], "unlisted": [], "education": None,
-            "mail": False}
-
-
-def _rows(path: Path, required: set[str]) -> list[dict]:
-    try:
-        f = path.open(encoding="utf-8-sig", newline="")
-    except FileNotFoundError:
-        return []
-    with f:
-        reader = csv.DictReader(f, strict=True)
-        if not required.issubset(reader.fieldnames or []):
-            raise ValueError(f"invalid {path.name} header")
-        rows = []
-        for row in reader:
-            if None in row or None in row.values():
-                raise ValueError(f"invalid {path.name} row {reader.line_num}")
-            rows.append({k: v.strip() for k, v in row.items()})
-        return rows
-
-
-def read_applications(path: Path) -> list[dict]:
-    out = []
-    for row in _rows(path, {"date", "company", "role", "type", "status", "channel", "mail", "note"}):
-        date.fromisoformat(row["date"])
-        if not row["company"] or row["status"] not in STATUSES:
-            raise ValueError(f"invalid application: {row['company'] or row['date']}")
-        terms = [t.strip().casefold() for t in row.pop("mail").split("|") if t.strip()]
-        out.append({**row, "terms": terms, "mails": [], "from_mail": False})
-    return sorted(out, key=lambda a: a["date"], reverse=True)
+    return {"updated": "", "path": [], "upcoming": [], "applications": [], "undone": [], "education": None, "mail": False}
 
 
 def read_education(courses: list[dict], info: dict) -> dict | None:
@@ -92,6 +51,7 @@ def read_education(courses: list[dict], info: dict) -> dict | None:
 
 
 def read(vault: Path) -> dict:
+    """What the owner's files say, before mail and filed records."""
     folder = vault / FOLDER
     try:
         info = json.loads((folder / "career.json").read_text(encoding="utf-8"))
@@ -107,79 +67,87 @@ def read(vault: Path) -> dict:
         "updated": info.get("updated", ""),
         "path": info.get("path") or [],
         "upcoming": info.get("upcoming") or [],
-        "applications": read_applications(folder / "applications.csv"),
-        "unlisted": [],
+        "applications": read_ledger(folder / "applications.csv"),
+        "undone": [],
         "mail": False,
-        "education": read_education(_rows(folder / "courses.csv", {"term", "code", "name_en", "name_tr", "ects", "grade"}),
+        "education": read_education(read_rows(folder / "courses.csv", {"term", "code", "name_en", "name_tr", "ects", "grade"}),
                                     info.get("education") or {}),
         "mail_ignore": [str(t).casefold() for t in info.get("mail_ignore") or []],
     }
 
 
-def _signal(title: str, text: str) -> str:
-    if REJECTED.search(f"{title}\n{text}"):
-        return "rejected"
-    if STEP.search(title):
-        return "in_process"
-    return "applied" if RECEIVED.search(f"{title}\n{text}") else ""
-
-
-def attach_mail(data: dict, conn: sqlite3.Connection, today: date) -> dict:
-    """Link each application to its mails and let newer mail correct a ledger status that lags behind."""
-    ignore = data.pop("mail_ignore", [])
-    apps = data["applications"]
-    # The VPS copy holds no mail, so the page must not read its absence as "nobody wrote back".
-    data["mail"] = conn.execute("SELECT 1 FROM event WHERE kind='email' LIMIT 1").fetchone() is not None
-    since = min([a["date"] for a in apps] + [(today - timedelta(days=UNLISTED_DAYS)).isoformat()])
-    recent = (today - timedelta(days=UNLISTED_DAYS)).isoformat()
-    seen = set()
+def _mails(conn: sqlite3.Connection, first: str, texts: dict[str, str]) -> list[dict]:
+    out = []
     for row in conn.execute(
         """SELECT e.id, e.local_date, e.start_utc, e.title, e.body, e.payload, e.external_id, s.kind AS source_kind,
                   s.raw_path FROM event e JOIN source s ON s.id=e.source_id
-           WHERE e.kind='email' AND e.local_date>=? ORDER BY e.start_utc""", (since,)):
-        title = row["title"] or ""
-        if NOISE.search(title):
-            continue
-        haystack = f"{title}\n{row['payload'] or ''}".casefold()
-        # The same company can appear twice: a mail belongs to the latest application sent before it.
-        app = next((a for a in apps if a["date"] <= row["local_date"] and any(t in haystack for t in a["terms"])), None)
-        if app is None and (row["local_date"] < recent or not RECEIVED.search(title)
-                            or any(t in haystack for t in ignore)):
-            continue
+           WHERE e.kind='email' AND e.local_date>=? GROUP BY s.kind, e.external_id, e.start_utc""", (first,)):
         payload = json.loads(row["payload"] or "{}")
-        sender = str(payload.get("from") or "")
-        identity = (row["start_utc"], title, sender)
-        if identity in seen:  # one mail can sit in more than one mailbox
-            continue
-        seen.add(identity)
-        mail = {"date": row["local_date"], "title": title, "from": sender.split("<")[0].strip(' "') or sender,
-                "href": f"#records/{row['id']}/{source_key(row)}"}
-        if app is None:
-            data["unlisted"].append(mail)
-            continue
-        app["mails"].append(mail)
-        if payload.get("direction") == "out":
-            continue
-        signal = _signal(title, email_text(row["body"]))
-        promotes = ((signal == "applied" and app["status"] == "draft")
-                    or (signal == "in_process" and app["status"] in ("draft", "applied"))
-                    or (signal == "rejected" and app["status"] in (*WAITING, "answered", "no_reply")))
-        if promotes:
-            app["status"], app["from_mail"] = signal, True
-    data["unlisted"].reverse()
+        item = applications.mail(row["start_utc"], row["local_date"], row["title"], payload.get("from"), payload.get("to"),
+                                 "", payload.get("direction") or "in", payload.get("thread"),
+                                 href=f"#records/{row['id']}/{source_key(row)}")
+        item["text"] = texts.get(item["key"]) or email_text(row["body"])
+        out.append(item)
+    return out
+
+
+def _link_records(data: dict, conn: sqlite3.Connection) -> None:
+    """Turn the id of a filed record into a link to it, when the database has the record already."""
+    entries = [e for name in ("applications", "upcoming", "path") for e in data[name] if e.get("record")]
+    ids = sorted({e["record"] for e in entries})
+    links = {row["external_id"]: f"#notes/{row['id']}/{source_key(row)}" for row in conn.execute(
+        f"""SELECT e.id, e.external_id, s.kind AS source_kind, s.raw_path FROM event e JOIN source s ON s.id=e.source_id
+            WHERE e.kind='brain_note' AND e.external_id IN ({",".join("?" * len(ids))})""", ids)}  # noqa: S608
+    for entry in entries:
+        entry["href"] = links.get(entry.pop("record"), "")
+
+
+def add_automatic(data: dict, conn: sqlite3.Connection, vault: Path, today: date, *, undone: dict | None = None,
+                  texts: dict[str, str] | None = None) -> dict:
+    """Add the applications, statuses, deadlines and path entries that mail and filed records show."""
+    undone, ledger = undone or {}, data["applications"]
+    first = applications.since(ledger, today)
+    # The VPS copy holds no mail, so the page must not read its absence as "nobody wrote back".
+    data["mail"] = conn.execute("SELECT 1 FROM event WHERE kind='email' LIMIT 1").fetchone() is not None
+    records = applications.read_records(vault)
+    data["applications"] = applications.build(ledger, _mails(conn, first, texts or {}), undone, data.pop("mail_ignore", []),
+                                              [r for r in records if r["date"] >= first])
+    for name, found in (("upcoming", applications.deadlines(records, data["upcoming"], data["applications"])),
+                        ("path", applications.milestones(records, data["path"]))):
+        for item in found:
+            if item["auto"] in undone:
+                data["undone"].append({"key": item["auto"], "title": item["title"], "date": item.get("date") or item["start"]})
+            else:
+                data[name].append(item)
+    for app in data["applications"]:
+        data["undone"].extend({"key": u["key"], "title": u["company"], "status": u["status"], "date": u["date"]}
+                              for u in app.pop("undone", []))
+        if app.get("removed"):
+            data["undone"].append({"key": app["auto"], "title": app["company"], "date": app["date"]})
+    data["applications"] = [a for a in data["applications"] if not a.pop("removed", False)]
+    _link_records(data, conn)
     return data
 
 
 def finish(data: dict, today: date) -> dict:
     """Mark silent applications and drop past deadlines; both depend on the day the page is opened."""
     data.pop("mail_ignore", None)
+    apps = []
     for app in data["applications"]:
-        app.pop("terms", None)
-        app["last"] = max([app["date"]] + [m["date"] for m in app["mails"]])
-        app["days"] = max(0, (today - date.fromisoformat(app["last"])).days)
-        if app["status"] == "applied" and app["days"] > SILENT_DAYS:
-            app["status"] = "no_reply"
-        app["open"] = app["status"] in (*WAITING, "offer")
+        mails = [{"date": m["date"], "title": m["title"], "href": m["href"]} for m in app["mails"]]
+        last = max([app["date"]] + [m["date"] for m in mails])
+        days = max(0, (today - date.fromisoformat(last)).days)
+        status = app["status"]
+        # A process the ledger itself calls open stays open; one read from mail goes silent like any other.
+        if days > SILENT_DAYS and (status == "applied" or status == "in_process" and (app["auto"] or app["status_auto"])):
+            status = "no_reply"
+        apps.append({**{k: app[k] for k in ("date", "company", "role", "type", "group", "channel", "note", "auto", "status_auto")},
+                     "status": status, "href": app.get("href", ""), "last": last, "days": days, "last_mail": mails[-1] if mails else None,
+                     # An accepted programme needs no answer any more; a job offer does.
+                     "open": status in WAITING or status == "offer" and app["group"] == "job"})
+    data["applications"] = apps
+    data["undone"].sort(key=lambda u: u["date"], reverse=True)
     data["upcoming"] = sorted((u for u in data["upcoming"] if not u.get("date") or u["date"] >= today.isoformat()),
                               key=lambda u: u.get("date") or "9999")
+    data["undone"] = [u for u in data["undone"] if not u["key"].startswith("due:") or u["date"] >= today.isoformat()]
     return data
