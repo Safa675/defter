@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -108,3 +109,52 @@ def test_store_ingests_three_tier_layout(tmp_path):
     assert rec["path"].startswith("distillations/")
     rec_by_path = store.read(db_path, rec["path"].replace("distillations/", "log/", 1))
     assert rec_by_path["title"] == "Distilled atom"
+
+
+def _fake_agy(tmp_path, monkeypatch, *, signed_in: bool):
+    """An `agy` on PATH that logs its arguments and, like the real one, takes the word after a bare -p as the prompt."""
+    bindir, log = tmp_path / "bin", tmp_path / "agy-calls.jsonl"
+    bindir.mkdir()
+    exe = bindir / "agy"
+    exe.write_text(
+        f"#!{sys.executable}\nimport json, sys\n"
+        "a = sys.argv[1:]\n"
+        f"open({str(log)!r}, 'a').write(json.dumps(a) + '\\n')\n"
+        "if a == ['login', '--status']:\n"
+        f"    sys.exit({0 if signed_in else 1})\n"
+        "if '-p' in a and a[a.index('-p') + 1].startswith('--'):\n"
+        "    sys.exit(2)\n"
+        "print(json.dumps({'bullets': ['**2026-12-20:** Fact.'], 'core_line': None}))\n", encoding="utf-8")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir))
+    return lambda: [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+
+def _apply(tmp_path):
+    note = tmp_path / "notes" / "personal" / "dating.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("# Dating\n", encoding="utf-8")
+    _write_distillation(tmp_path, "3333333333", "2026-12-20", "dating", "A date", "Went well", "event")
+    wm = tmp_path / "wm.json"
+    ns = argparse.Namespace(since="", domain="", apply=True, commit=False, seed=False,
+                            model=brain_rollup.AI_MODEL, state=str(wm))
+    rc = brain_rollup.cmd_rollup(ns, tmp_path, lambda s: (s, 0), lambda *a, **k: None, tmp_path / "no-compile.py")
+    return rc, note, wm
+
+
+def test_rollup_calls_agy_with_a_model_id_and_an_attached_prompt(tmp_path, monkeypatch):
+    calls = _fake_agy(tmp_path, monkeypatch, signed_in=True)
+    rc, note, wm = _apply(tmp_path)
+    assert rc == 0 and "Fact." in note.read_text(encoding="utf-8") and wm.is_file()
+    status, args = calls()
+    assert status == ["login", "--status"]
+    assert args[args.index("--model") + 1] == brain_rollup.AI_MODEL and " " not in brain_rollup.AI_MODEL
+    assert args[-1].startswith("-p=") and "A date" in args[-1]
+
+
+def test_rollup_skips_when_agy_is_signed_out_or_offline(tmp_path, monkeypatch, capsys):
+    calls = _fake_agy(tmp_path, monkeypatch, signed_in=False)
+    rc, note, wm = _apply(tmp_path)
+    assert rc == 0 and "skipped" in capsys.readouterr().out
+    assert calls() == [["login", "--status"]]  # never `agy -p`, which would open a sign-in tab
+    assert note.read_text(encoding="utf-8") == "# Dating\n" and not wm.exists()  # the next run sees the entry again

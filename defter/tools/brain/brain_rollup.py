@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-AI_MODEL = "Gemini 4 Carbon (Low)"
+AI_MODEL = "gemini-4-carbon-low"  # the id from `agy models`; display names change and agy rejects old ones
 AI_TIMEOUT = 180
 MEAL_NOISE_RE = re.compile(
     r"\b(meal \d+|dish batch|breakfast|lunch|dinner|kcal|macro|whey|ayran|daily intake|protein shake)\b",
@@ -145,13 +145,30 @@ def collect_new_entries(root: Path, *, since: str = "", seen_ids: set[str] | Non
     return grouped
 
 
+def ai_ready() -> tuple[bool, str]:
+    """(ok, why). Signed out, `agy -p` opens a Google sign-in tab on every call; `login --status` checks quietly and
+    also fails when Google is unreachable. Same check as brain_distill.backend_ready."""
+    cli = shutil.which("agy")
+    if not cli:
+        return False, "agy CLI not found on PATH"
+    try:
+        r = subprocess.run([cli, "login", "--status"], capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return False, f"agy login --status failed: {e}"
+    if r.returncode != 0:
+        return False, f"agy is signed out or Google is unreachable ({(r.stderr or r.stdout).strip()[:160]})"
+    return True, ""
+
+
 def ask_ai(prompt: str, model: str = AI_MODEL) -> dict:
     cli = shutil.which("agy")
     if not cli:
         raise RuntimeError("agy CLI not found on PATH")
     env = {**os.environ, "NO_COLOR": "1"}
-    r = subprocess.run([cli, "-p", "--model", model, prompt], capture_output=True, text=True,
-                       timeout=AI_TIMEOUT, env=env)
+    # -p takes the next word as its prompt, so the prompt is attached to it. No tools: the reply is only JSON.
+    cmd = [cli, "--model", model, "--disable-slash-commands", "--settings", '{"permissions":{"deny":["*"]}}',
+           f"-p={prompt}"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=AI_TIMEOUT, env=env)
     if r.returncode != 0:
         raise RuntimeError(f"agy exit {r.returncode}: {(r.stderr or r.stdout).strip()[:200]}")
     raw = r.stdout.strip()
@@ -250,6 +267,12 @@ def cmd_rollup(a, root: Path, redact, git_fn, compile_path: Path, ai_fn=ask_ai) 
                 print(f"    {it['date']} [{it['kind']}] {it['title']}")
         print("Re-run with --apply to write updates.")
         return 0
+
+    if ai_fn is ask_ai:  # a stand-in ai_fn needs no agy
+        ok, why = ai_ready()
+        if not ok:  # the watermark stays put, so the next run picks the same entries up
+            print(f"brain rollup: skipped, nothing written: {why}")
+            return 0
 
     today = dt.date.today().isoformat()
     core_path = root / "core" / "src" / "60-personal.md"

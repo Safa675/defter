@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from contextlib import closing
 from dataclasses import asdict, dataclass, field
@@ -37,7 +38,8 @@ AUTO_SAME_MIN = 0.95
 AUTO_DIFFERENT_MIN = 0.85
 AI_SAME_MIN = 0.85
 AI_DIFFERENT_MIN = 0.75
-AI_MODEL = os.environ.get("DEFTER_AI_MATCH_MODEL", "Gemini 4 Carbon (Low)")
+# the id from `agy models`, not the display name: agy renames those and then rejects the old one
+AI_MODEL = os.environ.get("DEFTER_AI_MATCH_MODEL", "gemini-4-carbon-low")
 AI_BATCH_SIZE = 12
 NAME_METHODS = {"name_exact", "name_prefix", "first_name", "email_name"}
 PHONE_RE = re.compile(r"\+?\d[\d\s().\-]{8,18}\d")
@@ -180,6 +182,23 @@ def _agy_bin() -> str:
     return shutil.which("agy") or str(Path("~/.local/bin/agy").expanduser())
 
 
+def ai_ready() -> tuple[bool, str]:
+    """(ok, why). Signed out, `agy -p` opens a Google sign-in tab on every call; `login --status` checks quietly and
+    also fails when Google is unreachable. Same check as brain_distill.backend_ready."""
+    if os.environ.get("DEFTER_AI_MATCH_CMD"):
+        return True, ""
+    b = Path(_agy_bin())
+    if not (b.is_file() and os.access(b, os.X_OK)):
+        return False, f"agy CLI not found at {b}"
+    try:
+        r = subprocess.run([str(b), "login", "--status"], capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return False, f"agy login --status failed: {e}"
+    if r.returncode != 0:
+        return False, f"agy is signed out or Google is unreachable ({(r.stderr or r.stdout).strip()[:160]})"
+    return True, ""
+
+
 def _ask_ai(prompt: str) -> str:
     override = os.environ.get("DEFTER_AI_MATCH_CMD")
     if override:
@@ -244,6 +263,10 @@ def resolve_ai(store, model=None, *, batch_size: int = AI_BATCH_SIZE, update_cac
             pending.append((c, x, y, na, sa, nb, sb, ckey, sig))
 
     if not pending:
+        return []
+    ok, why = ai_ready()
+    if not ok:  # the pairs stay pending; the next run asks again
+        print(f"automatch: AI step skipped: {why}", file=sys.stderr)
         return []
 
     proposals: list[Proposal] = []

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -239,3 +240,40 @@ def test_ai_matcher_settles_ambiguous_pairs_caches_unsure_and_is_reversible(worl
     assert len(calls.read_text().splitlines()) == 1
     assert automatch.run(s2, "auto-ai-unsure-2", use_ai=True) == []
     assert len(calls.read_text().splitlines()) == 1
+
+
+def _fake_agy(tmp_path, monkeypatch, *, signed_in: bool, reply: str = "{}"):
+    """An agy stand-in on DEFTER_AGY_BIN that logs its arguments; signed out, `login --status` exits 1."""
+    log, exe = tmp_path / "agy-calls.jsonl", tmp_path / "agy"
+    exe.write_text(
+        f"#!{sys.executable}\nimport json, sys\n"
+        f"open({str(log)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "if sys.argv[1:] == ['login', '--status']:\n"
+        f"    sys.exit({0 if signed_in else 1})\n"
+        f"print({reply!r})\n", encoding="utf-8")
+    exe.chmod(0o755)
+    monkeypatch.delenv("DEFTER_AI_MATCH_CMD", raising=False)
+    monkeypatch.setenv("DEFTER_AGY_BIN", str(exe))
+    return lambda: [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+
+def test_ai_step_is_skipped_quietly_when_agy_is_signed_out_or_offline(world, tmp_path, monkeypatch, capsys):
+    store, k = world
+    calls = _fake_agy(tmp_path, monkeypatch, signed_in=False)
+    applied = automatch.run(store, "auto-offline", use_ai=True)
+    assert applied and all(p.method != "ai_context" for p in applied)  # the deterministic rules still ran
+    assert calls() == [["login", "--status"]]  # never `agy -p`, which would open a sign-in tab
+    assert "AI step skipped" in capsys.readouterr().err
+    assert status(store, k["ece_mail"], k["ece_chat"]) == "pending"
+    assert not automatch._ai_cache_path(store).exists()  # not remembered as unsure: the next run asks again
+
+
+def test_agy_gets_the_model_id_and_the_prompt(world, tmp_path, monkeypatch):
+    store, _ = world
+    calls = _fake_agy(tmp_path, monkeypatch, signed_in=True, reply='{"decisions": []}')
+    automatch.run(store, "auto-agy", use_ai=True)
+    first, args = calls()
+    assert first == ["login", "--status"]
+    assert args[args.index("--model") + 1] == automatch.AI_MODEL
+    assert " " not in automatch.AI_MODEL  # an id from `agy models`, not a display name
+    assert args[args.index("-p") + 1].startswith(automatch.AI_PROMPT[:40])
