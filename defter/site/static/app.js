@@ -921,9 +921,9 @@ function renderPinnedBar() {
 
 $('#pinned-bar')?.addEventListener('click', e => {
   const unpin = e.target.closest('[data-unpin]');
-  if (unpin) { togglePin(+unpin.dataset.unpin, ''); return; }
+  if (unpin) { togglePin(unpin.dataset.unpin, ''); return; }
   const open = e.target.closest('[data-open-pin]');
-  if (open) openPerson(+open.dataset.openPin);
+  if (open) openPerson(open.dataset.openPin);
 });
 
 async function togglePin(cid, name) {
@@ -961,7 +961,7 @@ function openPanel(html) { pbody.innerHTML = html; panel.hidden = false; panel.s
 function select(d) {
   S.selected = d; draw();
   const id = d.id.split(':')[1];
-  if (d.type === 'person') openPerson(+id);
+  if (d.type === 'person') openPerson(id);
   else if (d.type === 'calendar' || d.type === 'note' || d.type === 'convo') openEvent(+id, d.type);
   else if (d.type === 'photos') openPhotos(d);
   else if (d.type === 'chat') openChat(d);
@@ -976,6 +976,7 @@ function photoGrid(photos) {
 async function openPerson(cid) {
   openPanel('<div class="empty">Yükleniyor…</div>');
   const p = await api(`/api/person/${cid}`);
+  cid = p.id;  // birleşmiş bir kimlik bugünkü kişiye çözülür
   const w = p.weeks;
   const isPinned = S.pinned.some(x => x.id === cid);
   openPanel(`
@@ -1025,7 +1026,7 @@ async function openPerson(cid) {
     const b = e.target.closest('[data-link]');
     if (!b) return;
     if (!confirm(`"${p.name}" ile "${b.querySelector('span').textContent}" aynı kişi olarak bağlansın mı? (Geri alınabilir.)`)) return;
-    await post('/api/link', { a: cid, b: +b.dataset.link });
+    await post('/api/link', { a: cid, b: b.dataset.link });
     await afterDecision(cid);
   });
 }
@@ -1055,7 +1056,7 @@ function wirePanel(cid) {
     if (!t) return;
     if (t.dataset.photo) return openLightbox(t.dataset.photo);
     if (t.dataset.event) { zoomTo(t.dataset.d, t.dataset.d, 10); return openEvent(+t.dataset.event, t.dataset.kind); }
-    if (t.dataset.person) { S.selected = S.nodes.get('p:' + t.dataset.person) || null; draw(); return openPerson(+t.dataset.person); }
+    if (t.dataset.person) { S.selected = S.nodes.get('p:' + t.dataset.person) || null; draw(); return openPerson(t.dataset.person); }
     if (t.dataset.undo) { await post(`/api/decision/${t.dataset.undo}/undo`, {}); return afterDecision(cid); }
     if (t.dataset.split) {
       const p = JSON.parse(t.dataset.split);
@@ -1074,7 +1075,6 @@ async function afterDecision(cid) {
   fetchWindow();
   if (!$('#mx').hidden) loadMatches();
   if (cid != null) {
-    // kişi kimliği birleşmeyle değişebilir: aynı adı taşıyan grubu bul
     try { await openPerson(cid); } catch (e) { closePanel(); }
   }
 }
@@ -1187,6 +1187,18 @@ async function loadMatches() {
     : '<div class="empty">Henüz karar yok.</div>';
 }
 
+// iki kaydın birlikte göründüğü yerler: ortak grup, aynı gün, ortak kişi
+function togetherChips(ev) {
+  const t = ev?.together;
+  if (!t) return '';
+  const chip = (n, key, title) => n ? `<span class="ev" title="${esc(title)}">${I18N.t(key, { n })}</span>` : '';
+  const chips = chip(t.groups, 'match.ev.groups', t.names.groups.join(', '))
+    + chip(t.contacts, 'match.ev.contacts', t.names.contacts.join(', '))
+    + chip(t.days, 'match.ev.days', I18N.t('match.ev.days_hint', { n: t.expected_days }))
+    + (ev.tag_clash ? `<span class="ev ev-against">${I18N.t('match.ev.tag_clash')}</span>` : '');
+  return `<div class="evs">${chips || `<span class="ev ev-none">${I18N.t('match.ev.none')}</span>`}</div>`;
+}
+
 function matchCard(c) {
   const side = s => `<div class="side"><div class="nm"><span class="src">${esc(SRC[s.kind] || s.kind)}</span> ${esc(s.name)}</div>
     <div class="meta">${totalsText(s.totals) || 'kayıt yok'}${s.first ? ` · ${s.first.slice(0, 7)} → ${s.last.slice(0, 7)}` : ''}</div>
@@ -1204,7 +1216,7 @@ function matchCard(c) {
   return `<div class="mcard">${side(c.a)}
     <div class="mid"><div class="st st-${c.status}">${ST_LABEL[c.status] || c.status}</div>
       <div>${esc(c.method_label)}</div><div class="conf"><i data-w="${Math.round(c.confidence * 100)}"></i></div>
-      <small>güven %${Math.round(c.confidence * 100)}${c.also.length ? ` · +${c.also.length} benzer öneri` : ''}</small>${why}</div>
+      <small>güven %${Math.round(c.confidence * 100)}${c.also.length ? ` · +${c.also.length} benzer öneri` : ''}</small>${togetherChips(c.evidence)}${why}</div>
     ${side(c.b)}<div class="acts">${acts}</div></div>`;
 }
 
@@ -1212,7 +1224,7 @@ $('#mx').addEventListener('click', async e => {
   const t = e.target.closest('button');
   if (!t) return;
   if (t.dataset.st) { mxStatus = t.dataset.st; return loadMatches(); }
-  if (t.dataset.person) { return openPerson(+t.dataset.person); }
+  if (t.dataset.person) { return openPerson(t.dataset.person); }
   if (t.dataset.undo) { await post(`/api/decision/${t.dataset.undo}/undo`, {}); return afterDecision(null); }
   if (t.dataset.decide) {
     const p = JSON.parse(t.dataset.pair);

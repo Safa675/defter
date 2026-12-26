@@ -20,7 +20,7 @@ from contextlib import closing
 from pathlib import Path
 
 from defter.timeline import db
-from defter.site import match
+from defter.site import evidence, identity, match
 from defter.site.decisions import Decisions, ordered
 
 PHOTO_KINDS = ("photo", "video")
@@ -127,21 +127,26 @@ def step_for(span_days: int) -> str:
 class Model:
     """Bir DB anlık görüntüsü + karar sürümü için hesaplanmış her şey."""
 
-    def __init__(self, conn: sqlite3.Connection, decisions: Decisions, life_dir: Path | None = None):
+    def __init__(self, conn: sqlite3.Connection, decisions: Decisions, life_dir: Path | None = None,
+                 people: identity.Identity | None = None):
+        people = people or identity.Identity()
         self.aliases = match.load_aliases(conn)
         self.candidates = match.read_candidates(conn, self.aliases)
         self.moved = match.moved_aliases(conn)
+        homes = people.homes()
+        self._home = homes
+        self._at_home: dict[str, match.Key] = {homes[k]: k for k in sorted(self.aliases, reverse=True) if k in homes}
         # kararlar id sırasıyla gelir: taşınan ad aynı çifte düşerse son karar geçerli
-        self.effective = {self.pair_now(p): d for p, d in decisions.effective().items()}
+        self.effective = {p: d for p, d in ((self.pair_now(p), d) for p, d in decisions.effective().items()) if p[0] != p[1]}
         r = match.build(self.aliases, self.candidates, self.effective)
         self.group_of, self.edges, self.status = r["group_of"], r["edges"], r["status"]
-        # kanonik kişi kimliği = grubun en küçük person.id'si (ekranda geçici; kararlar alias'a bağlı)
-        self.canon_of_person: dict[int, int] = {}
-        self.members: dict[int, list[match.Key]] = {}
-        self.name: dict[int, str] = {}
-        root_canon: dict[match.Key, int] = {}
-        for root, keys in r["groups"].items():
-            cid = min(self.aliases[k].person_id for k in keys)
+        # kanonik kişi kimliği (cid) = kalıcı 'k…' kimliği: DB baştan kurulsa da aynı insanı gösterir (site.identity)
+        self.canon_of_person: dict[int, str] = {}
+        self.members: dict[str, list[match.Key]] = {}
+        self.name: dict[str, str] = {}
+        root_canon: dict[match.Key, str] = {}
+        ids, self.merged = people.assign(list(r["groups"].values()), self.moved)
+        for (root, keys), cid in zip(r["groups"].items(), ids):
             root_canon[root] = cid
             self.members[cid] = sorted(keys)
             self.name[cid] = match.group_name(keys, self.aliases)
@@ -152,7 +157,7 @@ class Model:
 
         self.synthetic = bool(conn.execute(
             "SELECT 1 FROM meta WHERE key = 'synthetic' AND value = '1'").fetchone())
-        self.self_cids: set[int] = set()
+        self.self_cids: set[str] = set()
         if not self.synthetic:
             self_raw, self_norms = _read_self_identities(life_dir)
             if self_raw or self_norms:
@@ -179,7 +184,7 @@ class Model:
                 "WHERE e.kind = 'calendar'"
             )
         }
-        self.human_cids: set[int] = set()
+        self.human_cids: set[str] = set()
         for cid, keys in self.members.items():
             if cid in self.self_cids:
                 continue
@@ -197,7 +202,7 @@ class Model:
                     self.human_cids.add(cid)
 
         # kişi × gün × tür sayımı (tek tarama)
-        self.pday: dict[int, list[tuple[str, str, int]]] = defaultdict(list)
+        self.pday: dict[str, list[tuple[str, str, int]]] = defaultdict(list)
         for pid, day, kind, n in conn.execute(
                 "SELECT ep.person_id, e.local_date, e.kind, count(DISTINCT e.id) FROM event_person ep "
                 "JOIN event e ON e.id = ep.event_id WHERE e.kind != 'dream' GROUP BY 1, 2, 3 ORDER BY 2"):
@@ -233,7 +238,7 @@ class Model:
         self.chat_name = {jid: name for jid, name in conn.execute(
             "SELECT json_extract(payload, '$.chat_jid'), max(title) FROM event "
             "WHERE kind = 'whatsapp' AND json_extract(payload, '$.chat_type') = 'group' GROUP BY 1")}
-        self.chat_members: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+        self.chat_members: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         for chat, pid, n in conn.execute(
                 "SELECT json_extract(e.payload, '$.chat_jid'), ep.person_id, count(*) FROM event e "
                 "JOIN event_person ep ON ep.event_id = e.id WHERE e.kind = 'whatsapp' "
@@ -241,19 +246,28 @@ class Model:
             cid = self.canon_of_person.get(pid)
             if cid is not None:
                 self.chat_members[chat][cid] += n
+        evidence.apply(self, conn)
 
     # -- yardımcılar
     def key_now(self, k: match.Key) -> match.Key:
         """Karar yazıldığındaki takma ad → bugünkü (kimliği sonradan belli olan WhatsApp adı taşınmış olabilir)."""
-        return k if k in self.aliases else self.moved.get(k, k)
+        if k in self.aliases:
+            return k
+        # kayıtta iz yoksa kalıcı kimlik: adın kimliğini bugün taşıyan takma ad
+        return self.moved.get(k) or self._at_home.get(self._home.get(k, ""), k)
 
     def pair_now(self, pair: tuple[match.Key, match.Key]) -> tuple[match.Key, match.Key]:
         return ordered(self.key_now(pair[0]), self.key_now(pair[1]))
 
-    def person_ids(self, cid: int) -> list[int]:
+    def resolve(self, uid: str) -> str | None:
+        """Bir bağlantıdaki kimlik → bugünkü kişi (birleşmişse yenisi); kişi veride yoksa None."""
+        cid = identity.follow(str(uid), self.merged)
+        return cid if cid in self.members else None
+
+    def person_ids(self, cid: str) -> list[int]:
         return sorted({self.aliases[k].person_id for k in self.members.get(cid, [])})
 
-    def person_rows(self, cid: int, d0: str, d1: str):
+    def person_rows(self, cid: str, d0: str, d1: str):
         days = self.pday_days.get(cid, [])
         rows = self.pday.get(cid, [])
         return rows[bisect_left(days, d0):bisect_right(days, d1)]
@@ -272,6 +286,7 @@ class Store:
         self.db_path = db_path or db.default_db_path()
         self.life_dir = life_dir if life_dir is not None else (None if require_synthetic else db.data_dir() / "life")
         self.decisions = decisions or Decisions()
+        self.people = identity.Identity(self.decisions.path.with_name("people.sqlite"))
         self._lock = threading.Lock()
         self._model: Model | None = None
         self._key = None
@@ -309,7 +324,7 @@ class Store:
                             "SELECT 1 FROM meta WHERE key = 'synthetic' AND value = '1'").fetchone():
                         self._model = None
                         raise NotSynthetic(str(self.db_path))
-                    self._model = Model(c, self.decisions, life_dir=self.life_dir)
+                    self._model = Model(c, self.decisions, life_dir=self.life_dir, people=self.people)
                 self._key = key
             return self._model
 
@@ -321,10 +336,11 @@ class Store:
                 "synthetic": m.synthetic, "people": len(m.members), "pending_matches": pending,
                 "lanes": dict(m.lane_totals)}
 
-    def person_strip(self, cid: int, d0: str, d1: str, step: str | None = None) -> dict | None:
+    def person_strip(self, uid: str, d0: str, d1: str, step: str | None = None) -> dict | None:
         """Timeline strip for a single pinned person over [d0, d1]."""
         m = self.model()
-        if cid not in m.members:
+        cid = m.resolve(uid)
+        if cid is None:
             return None
         span = (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
         step = step or ("day" if span <= 400 else "week")
@@ -710,9 +726,10 @@ class Store:
             shown = "yüz etiketi"
         return {"kind": k[0], "alias": k[1], "name": al.name, "shown": shown}
 
-    def person(self, cid: int) -> dict | None:
+    def person(self, uid: str) -> dict | None:
         m = self.model()
-        if cid not in m.members:
+        cid = m.resolve(uid)
+        if cid is None:
             return None
         weeks: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         totals = defaultdict(int)
@@ -858,7 +875,7 @@ class Store:
                     "first": rows[0][0] if rows else None, "last": rows[-1][0] if rows else None}
         return {"a": side(c.a), "b": side(c.b), "method": c.method,
                 "method_label": match.METHOD_LABEL.get(c.method, c.method), "also": x["also"],
-                "confidence": c.confidence, "evidence": c.evidence, "status": x["status"],
+                "confidence": c.confidence, "evidence": c.evidence, "rank": c.rank, "status": x["status"],
                 "decision_id": dec["id"] if dec else None,
                 "decided_by": (dec.get("actor") or "owner") if dec else None,
                 "auto_method_label": match.METHOD_LABEL.get(dec.get("method") or "") if dec else None,
@@ -868,6 +885,7 @@ class Store:
         m = self.model()
         items = [self.candidate_view(m, x) for x in self.grouped_candidates(m)
                  if status == "all" or x["status"] == status]
+        items.sort(key=lambda x: (x["status"] != "pending", -x["rank"]))  # bekleyenler önce, etkisi büyük olan üstte
         hist = []
         for d in reversed(self.decisions.all()):
             a, b = m.key_now((d["a_kind"], d["a_alias"])), m.key_now((d["b_kind"], d["b_alias"]))
@@ -888,9 +906,10 @@ class Store:
             raise KeyError("takma ad yok")
         return self.decisions.add(a, b, verdict, note)
 
-    def link_people(self, c1: int, c2: int) -> int:
+    def link_people(self, u1: str, u2: str) -> int:
         """Elle bağlama: iki kişi grubunu 'aynı' yap (her grubun ilk takma adı üzerinden)."""
         m = self.model()
-        if c1 not in m.members or c2 not in m.members or c1 == c2:
+        c1, c2 = m.resolve(u1), m.resolve(u2)
+        if c1 is None or c2 is None or c1 == c2:
             raise KeyError("kişi")
         return self.decisions.add(m.members[c1][0], m.members[c2][0], "same", "elle bağlandı")

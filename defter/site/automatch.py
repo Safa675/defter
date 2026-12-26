@@ -42,6 +42,8 @@ AI_DIFFERENT_MIN = 0.75
 AI_MODEL = os.environ.get("DEFTER_AI_MATCH_MODEL", "gemini-4-carbon-low")
 AI_BATCH_SIZE = 12
 NAME_METHODS = {"name_exact", "name_prefix", "first_name", "email_name"}
+# near names: a typo in a surname is not a "different surname", but a second WhatsApp number still is another person
+NEAR_NAME_METHODS = {"name_tag", "name_partial", "name_fuzzy"}
 PHONE_RE = re.compile(r"\+?\d[\d\s().\-]{8,18}\d")
 
 AI_PROMPT = """You resolve contact identity matches in Safa Öksüz's personal life archive (emails + WhatsApp).
@@ -142,9 +144,9 @@ def resolve(store, model=None) -> list[Proposal]:
                 if any(needle in t.lower() for t in _texts(conn, pc, "whatsapp", "sender")):
                     propose("same", "whatsapp_email", 0.97, address=mail[1])
                     continue
-            if c.method not in NAME_METHODS:
+            if c.method not in NAME_METHODS | NEAR_NAME_METHODS:
                 continue
-            if surname_conflict(x, y):
+            if c.method in NAME_METHODS and surname_conflict(x, y):
                 propose("different", "surname_conflict", 0.9)
                 continue
             # bir insanın tek WhatsApp numarası olur: karşı grup başka numarayla zaten bağlıysa bu başka biridir

@@ -420,7 +420,7 @@ def make_handler(app: App):
                 return self.json(s.hours(*self.range(q)))
             if path == "/api/person-strip":
                 step = q.get("step") if q.get("step") in ("day", "week", "month") else None
-                res = s.person_strip(int(q["id"]), *self.range(q), step)
+                res = s.person_strip(q["id"], *self.range(q), step)
                 return self.json(res) if res else self.json({"error": "yok"}, 404)
             if path == "/api/window":
                 return self.json(s.window(*self.range(q)))
@@ -552,9 +552,9 @@ def make_handler(app: App):
                 if st not in ("pending", "auto", "dismissed", "same", "different", "blocked", "all"):
                     raise ValueError
                 return self.json(s.matches(st))
-            m = re.fullmatch(r"/api/person/(\d+)", path)
+            m = re.fullmatch(r"/api/person/(k[0-9a-f]{12})", path)
             if m:
-                p = s.person(int(m.group(1)))
+                p = s.person(m.group(1))
                 return self.json(p) if p else self.json({"error": "yok"}, 404)
             m = re.fullmatch(r"/api/event/(\d+)", path)
             if m:
@@ -577,7 +577,7 @@ def make_handler(app: App):
             if m:
                 return self.json({"ok": s.decisions.undo(int(m.group(1)))})
             if path == "/api/link":
-                return self.json({"id": s.link_people(int(d["a"]), int(d["b"]))})
+                return self.json({"id": s.link_people(str(d["a"]), str(d["b"]))})
             return self.json({"error": "yok"}, 404)
 
         def range(self, q: dict) -> tuple[str, str]:

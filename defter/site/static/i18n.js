@@ -152,6 +152,12 @@ window.I18N = (() => {
       'mx.title': 'Matches',
       'mx.subtitle': 'Records of the same person across sources. Decisions are stored separately and always reversible.',
       'mx.history': 'Decision history',
+      'match.ev.groups': 'shared groups: {n}',
+      'match.ev.contacts': 'shared contacts: {n}',
+      'match.ev.days': 'active on the same day: {n}',
+      'match.ev.days_hint': 'Expected by chance: {n}',
+      'match.ev.tag_clash': 'different name tags',
+      'match.ev.none': 'never seen together',
 
       // Fitness Top & Subtabs
       'fit.title': 'Fitness',
@@ -617,6 +623,12 @@ window.I18N = (() => {
       'mx.title': 'Eşleşmeler',
       'mx.subtitle': 'Aynı insanın farklı kaynaklardaki kayıtları. Kararlar ayrı dosyada tutulur, her karar geri alınabilir.',
       'mx.history': 'Karar geçmişi',
+      'match.ev.groups': 'ortak grup: {n}',
+      'match.ev.contacts': 'ortak kişi: {n}',
+      'match.ev.days': 'aynı gün: {n}',
+      'match.ev.days_hint': 'Rastlantıyla beklenen: {n}',
+      'match.ev.tag_clash': 'farklı isim etiketi',
+      'match.ev.none': 'birlikte görülmemiş',
 
       'fit.title': 'Fitness',
       'fit.tab.nutrition': 'Beslenme',

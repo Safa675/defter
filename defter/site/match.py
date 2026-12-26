@@ -21,6 +21,8 @@ import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from defter.site import names as name_rules
+
 Key = tuple[str, str]
 
 AUTO_MIN = 0.9  # bu güven ve üstü: onaysız birleşir (Tuna reddedebilir)
@@ -35,6 +37,9 @@ METHOD_LABEL = {
     "name_exact": "aynı isim",
     "name_prefix": "isim kısaltması",
     "first_name": "aynı ilk isim",
+    "name_tag": "aynı isim, etiketsiz",
+    "name_partial": "eksik ikinci isim",
+    "name_fuzzy": "benzer yazılış",
     "email_name": "e-posta adı",
     "email_phone": "e-postada telefon",
     "whatsapp_email": "WhatsApp'ta e-posta",
@@ -111,6 +116,7 @@ class Candidate:
     method: str
     confidence: float
     evidence: dict = field(default_factory=dict)
+    rank: float = 0.0  # bekleyenlerin sırası: etki × güven (site.evidence)
 
 
 def load_aliases(conn) -> dict[Key, Alias]:
@@ -232,6 +238,30 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
                     unique = firsts[a.key[0]] == 1 and firsts[b.key[0]] == 1
                     put(a.key, b.key, "first_name", 0.45 if unique else 0.25,
                         names=[a.name, b.name], unique=unique)
+    # 3) aynı ad değil ama yakın: sondaki kısa etiket, eksik ikinci isim, uzun sözcükte yazım hatası.
+    # Hepsi öneridir (güven eşiğin çok altında); yalnız ilk adı aynı diye önerilmiş çifte daha iyi bir neden verir.
+    blocks: dict[str, list[tuple[Alias, list[str], bool]]] = defaultdict(list)
+    for al in aliases.values():
+        if al.book_only or al.spare or not al.norm:
+            continue
+        base, tag = name_rules.split_tag(al.name)
+        words = (email_local_name(al.key[1]) if al.key[0] == "email" and "@" in al.name else norm_name(base)).replace(".", "").split()
+        if len(words) > 1:
+            for w in sorted(set(words)):
+                blocks[w].append((al, words, tag is not None))
+    for items in blocks.values():
+        if len(items) > 120:
+            continue
+        for i, (a, wa, tag_a) in enumerate(items):
+            for b, wb, tag_b in items[i + 1:]:
+                sources = {a.key[0], b.key[0]}
+                if (len(sources) == 1 or a.person_id == b.person_id
+                        or ("whatsapp" in sources and sources & {"contacts", "phone"})):
+                    continue
+                if wa == wb and (tag_a or tag_b):
+                    put(a.key, b.key, "name_tag", 0.72, names=[a.name, b.name])
+                elif found := name_rules.similar(wa, wb):
+                    put(a.key, b.key, *found, names=[a.name, b.name])
     return list(best.values())
 
 

@@ -97,6 +97,16 @@ ayrılan** with the rule and its confidence. Undo them one by one, or a whole ru
 `--undo BATCH`. The command never changes a pair that already has a decision, including one
 you undid.
 
+Cards show how often the two sides turn up together: shared WhatsApp groups, shared contacts and days
+on which both were active. That evidence raises a doubtful name match and puts the cards that would
+join the most records first, but it never merges anyone by itself. Near names (a typo, a missing
+middle name, a trailing tag such as "İTÜ") are suggested and never merged without a decision.
+
+Every person has a permanent ID (`k` and 12 hex digits), kept with the decisions in
+`people.sqlite` next to `decisions.sqlite`, outside the database that `refresh` rebuilds. Back the
+two files up together. After a merge the old IDs still open the joined person, and undoing the merge
+gives each side its own ID back.
+
 Open **Bağlantılar** at `http://localhost:3050/#connections` for a live overview of
 every connected source (email accounts, WhatsApp, second-brain notes, AI archives,
 semantic vector coverage, macros, calendar, contacts, and photos).

@@ -148,7 +148,7 @@ def test_window_and_person(store):
     assert {"person", "calendar", "photos"} <= types
     ids = {n["id"] for n in w["nodes"]}
     assert all(l["s"] in ids and l["t"] in ids for l in w["links"])
-    pid = int(next(n for n in w["nodes"] if n["type"] == "person")["id"][2:])
+    pid = next(n for n in w["nodes"] if n["type"] == "person")["id"][2:]
     p = store.person(pid)
     assert p["name"] and p["aliases"] and p["weeks"]
 
@@ -298,8 +298,8 @@ def req(port, method, path, body=None, headers=None):
 
 PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static/d3-force.bundle.min.js",
              "/api/meta", "/api/window?from=2024-01-01&to=2024-02-01", "/api/density?from=2024-01-01&to=2024-02-01",
-             "/api/hours?from=2024-01-01&to=2024-01-03", "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01",
-             "/api/person/1", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
+             "/api/hours?from=2024-01-01&to=2024-01-03", "/api/person-strip?id=k000000000001&from=2024-01-01&to=2024-02-01",
+             "/api/person/k000000000001", "/api/thumb/1", "/api/photos?from=2024-01-01&to=2024-02-01",
              "/api/matches", "/api/search?q=a", "/api/records?q=example", "/api/records/1", "/api/notes",
              "/api/conversations",
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
@@ -456,8 +456,8 @@ def test_login_flow(server):
     assert sc.startswith(authmod.COOKIE + "=")
     cookie = sc.split(";")[0]
     for p in PROTECTED[:-1]:
-        if p in ("/api/person/1", "/api/event/1", "/api/thumb/1", "/api/records/1", "/api/mail/1",
-                 "/api/progress/photo?name=a.jpg", "/api/person-strip?id=1&from=2024-01-01&to=2024-02-01"):
+        if p in ("/api/person/k000000000001", "/api/event/1", "/api/thumb/1", "/api/records/1", "/api/mail/1",
+                 "/api/progress/photo?name=a.jpg", "/api/person-strip?id=k000000000001&from=2024-01-01&to=2024-02-01"):
             continue
         r2, _ = req(server, "GET", p, headers={"Cookie": cookie})
         assert r2.status == 200, p
@@ -945,7 +945,7 @@ def test_timeline_hours_person_strip_code_lane_and_self_filter(tmp_path):
     ev = store.calendar_event(ms_id)
     assert ev is not None and ev["category"] == "win" and ev["linked_title"] == "Major architecture decision"
 
-    friend_cid = int(people_nodes[0]["id"].split(":")[1])
+    friend_cid = people_nodes[0]["id"].split(":")[1]
     strip = store.person_strip(friend_cid, "2026-12-01", "2026-12-10")
     assert strip is not None and strip["buckets"] == [{"d": "2026-12-08", "total": 2, "email": 2}]
 

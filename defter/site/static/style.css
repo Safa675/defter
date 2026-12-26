@@ -160,6 +160,9 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .mcard .mid { text-align: center; font-size: 12.5px; }
 .conf { height: 5px; background: var(--bg3); border-radius: 3px; margin: 5px 0 3px; overflow: hidden; }
 .conf i { display: block; height: 100%; background: var(--accent); }
+.evs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 5px; }
+.ev { padding: 1px 7px; border-radius: 99px; background: var(--bg3); font-size: 11.5px; }
+.ev-against { color: var(--bad, #a53846); } .ev-none { color: var(--muted); background: none; }
 .mcard .acts { display: flex; flex-direction: column; gap: 6px; }
 .st { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .st-auto { color: var(--calendar); } .st-same { color: var(--ok); } .st-different { color: var(--bad); }
