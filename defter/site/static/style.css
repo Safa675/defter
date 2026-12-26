@@ -1188,8 +1188,10 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .career-courses .course-in_progress td:last-child { color: var(--muted); }
 .career-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-@media (max-width: 760px) {
+@media (max-width: 1180px) {
   .career-now { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+}
+@media (max-width: 760px) {
   #career-due:not(.all) > li:nth-child(n+4) { display: none; }
   #career-due-more:not([hidden]) { display: inline-block; }
   .career-list > li { padding: 10px 14px; }
