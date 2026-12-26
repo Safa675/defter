@@ -38,7 +38,7 @@ YOUTUBE_MUSIC = {
 
 LINKEDIN = {
     "en": {"unit": "messages", "none": "No export yet", "waiting": "Export found, waiting for a refresh",
-           "failed": "Last import failed: {reason}", "detail": "{chats} conversations · {connections} connections",
+           "failed": "Last import failed: {reason}", "detail": "Conversations: {chats} · connections: {connections}",
            "setup": "On a computer: LinkedIn > Me > Settings & Privacy > Data privacy > Download your data, pick "
                     "the larger archive (or Messages and Connections) and Request archive. Put the zip in "
                     "data/private/life/linkedin/. If it cannot tell which profile is yours, add your profile "
@@ -52,7 +52,7 @@ LINKEDIN = {
 }
 INSTAGRAM = {
     "en": {"unit": "messages", "none": "No export yet", "waiting": "Export found, waiting for a refresh",
-           "failed": "Last import failed: {reason}", "detail": "{chats} conversations",
+           "failed": "Last import failed: {reason}", "detail": "Conversations: {chats}",
            "setup": "Instagram > Settings > Accounts Center > Your information and permissions > Export your "
                     "information > Create export > Export to device: only Messages, all time, format JSON. Put the "
                     "zip in data/private/life/instagram/. If it cannot tell which participant is you, add your "
