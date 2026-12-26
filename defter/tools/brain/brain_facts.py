@@ -77,7 +77,8 @@ For each group choose one verdict:
   true on a stated day.
 - "wrong": both are about the same fact, that fact has one right answer, and a P line states the wrong or replaced value
   as if it still held.
-- "unclear": the same fact, two values, and the statements do not show which one is right.
+- "unclear": the same fact, two values, and the statements do not show which one is right. Also when a record withdraws a
+  value, or calls it wrong or out of date, and a P line still states it, but no statement gives the right one.
 
 Order of trust: "official" (transcript, contract, invoice, registry, lab report) beats "owner" (the person's own
 statement; a newer one beats an older one) beats "agent" (something an assistant worked out, counted or summarised).
@@ -85,8 +86,9 @@ statement; a newer one beats an older one) beats "agent" (something an assistant
 For "wrong" also give:
 - right: the label of the statement with the right value, right_source: official, owner or agent
 - edits: one per P line that is wrong: {"in": "P1", "source": "official|owner|agent", "old": "...", "new": "..."}.
-  "old" is copied character for character from that P line, as short as possible, with the wrong value in it. "new"
-  replaces it: same language, same Markdown, no history, and only numbers and names that stand in the statements.
+  "old" is copied character for character from that P line, short, with the wrong value in it and enough words around it
+  that it stands only once in the line. "new" replaces it: same language, same Markdown, no history, and only numbers and
+  names that stand in the statements. An "as of" date next to the old value becomes the date of the right statement.
 For "wrong" and "unclear" also give fact (what it is about, at most 6 words) and why (one short sentence), each in
 English and in Turkish (fact_tr, why_tr).
 
@@ -455,10 +457,10 @@ def build_prompt(groups: list[dict]) -> str:
 
 
 def trusted_as(claimed: str, text: str) -> str:
-    """The AI may only call a source official, or the owner's own word, when the text says so."""
-    if claimed == "official" and OFFICIAL.search(text):
-        return "official"
-    return "owner" if claimed in ("official", "owner") and OWNER.search(text) else "agent"
+    """The AI may only call a source official, or the owner's own word, when the text says so. Everything else is what
+    an agent read or worked out: a figure 'said' in a paper is no word of the owner."""
+    cue = {"official": OFFICIAL, "owner": OWNER}.get(claimed)
+    return claimed if cue and cue.search(text) else "agent"
 
 
 def newer(right: dict, wrong: dict, root: Path) -> bool:
@@ -489,7 +491,7 @@ def judge(group: dict, reply: dict, root: Path, redact) -> dict:
     if verdict != "wrong" or right is None or not isinstance(edits, list) or not edits:
         return out
     source = trusted_as(str(reply.get("right_source")), statement(right))
-    known = set().union(*(numbers(statement(c)) for c in labels.values()))
+    known = set().union(*(numbers(f"{statement(c)} {c['day']}") for c in labels.values()))
     good = []
     for e in edits:
         page = labels.get(str(e.get("in"))) if isinstance(e, dict) else None
@@ -667,6 +669,7 @@ def run(root: Path, redact, ai_fn, *, model: str, calls: int = CALLS, compile_pa
         alive = {g["key"] for g in found} | {e["key"] for e in data["entries"]}
         data["judged"] = {k: v for k, v in data.get("judged", {}).items() if k in alive}
         data["last_run"] = day
+        tidy(root, data)   # one line can be in two groups: unclear in the first, corrected by the second
         checks.commit(root, [checks.save(root, LEDGER, data)], f"facts: weekly check, {seen} looked at ({day})")
     return {**counts, "left": len(new) - seen, "failed": asker.failed}
 

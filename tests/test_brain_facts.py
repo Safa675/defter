@@ -214,7 +214,8 @@ def test_order_of_trust(vault):
 
 def test_official_needs_a_document_in_the_text(vault):
     assert brain_facts.trusted_as("official", "The assistant counted 12 bowls") == "agent"
-    assert brain_facts.trusted_as("official", "The owner stated 12 bowls") == "owner"
+    assert brain_facts.trusted_as("official", "In the survey 12 potters said yes") == "agent"
+    assert brain_facts.trusted_as("owner", "The owner stated 12 bowls") == "owner"
     assert brain_facts.trusted_as("official", "Signed contract: 12 bowls") == "official"
 
 
@@ -247,6 +248,25 @@ def test_unclear_pair_is_listed_once_and_changes_nothing(vault):
     git(vault, "commit", "-qam", "settled")
     run(vault, answering(lambda said: None))
     assert not entries(vault, "unclear")
+
+
+def test_a_line_that_was_corrected_is_not_unclear_as_well(vault):
+    write(vault, "notes/kiln.md", "# Kiln\n\n**Date:** written 2031-02-01\n\n- The stoneware kiln holds 40 bowls; the "
+                                  "stoneware kiln needs 6 shelves.\n")
+    record(vault, "aaaaaaaaa5", "2031-03-11", "Stoneware kiln holds 48 bowls", "The stoneware kiln holds 48 bowls.", topic="kiln")
+    record(vault, "aaaaaaaaa6", "2031-03-12", "Stoneware kiln needs 7 shelves", "The stoneware kiln needs 7 shelves.", topic="kiln")
+    git(vault, "add", "-A")
+    git(vault, "commit", "-q", "-m", "kiln")
+
+    def judge(said):
+        if any("48 bowls" in s for s in said.values()):
+            return {"verdict": "wrong", "fact": "bowls", "right": "R1", "right_source": "agent", "why": "counted again",
+                    "edits": [{"in": "P1", "source": "agent", "old": "40 bowls", "new": "48 bowls"}]}
+        return {"verdict": "unclear", "fact": "shelves"} if any("7 shelves" in s for s in said.values()) else None
+
+    run(vault, answering(judge))
+    assert "48 bowls" in (vault / "notes/kiln.md").read_text()
+    assert [e["fact"] for e in entries(vault)] == ["bowls"]
 
 
 def test_a_page_with_uncommitted_work_waits_for_the_next_run(vault):
