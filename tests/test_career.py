@@ -193,6 +193,31 @@ def test_timeline_is_home_and_career_has_both_languages():
         assert i18n.count(f"'{key}':") == 2, key
 
 
+def test_career_opens_on_applications_and_ends_with_education():
+    html, app, js = ((STATIC / n).read_text(encoding="utf-8") for n in ("index.html", "app.js", "career.js"))
+    order = ["applications", "path", "education"]
+    assert re.findall(r'data-career-subtab="(\w+)"', html) == order
+    assert re.findall(r'data-career-panel="(\w+)"', html) == order
+    assert re.findall(r'data-career-panel="(\w+)" role="tabpanel">', html) == ["applications"]  # the others start hidden
+    assert "const CAREER_SUBTABS = ['applications', 'path', 'education'];" in app
+    assert html.index('id="career-due"') < html.index('id="career-open"') < html.index('id="career-closed"')
+    path = js[js.index("function renderPath"):js.index("function gpaChart")]
+    assert "<svg" not in path
+    assert " style=" not in js + html[html.index('<section id="career"'):html.index('<section id="fitness"')]
+
+
+def test_every_status_and_group_has_a_name_in_both_languages():
+    i18n = (STATIC / "i18n.js").read_text(encoding="utf-8")
+    keys = [f"st.{s}" for s in ("draft", "applied", "in_process", "offer", "accepted", "answered", "rejected", "no_reply", "withdrawn")]
+    for key in keys + ["group.job", "group.program", "lane.work", "lane.education", "lane.award"]:
+        assert i18n.count(f"'career.{key}':") == 2, key
+
+
+def test_timeline_does_not_paint_before_its_colours_are_loaded():
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert re.search(r"\.on\('tick', draw\)\s*\.stop\(\);", app)
+
+
 def test_real_vault_career_smoke():
     real = Path.home() / "brain/repo"
     if not (real / career.FOLDER / "career.json").exists():

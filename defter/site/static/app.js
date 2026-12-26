@@ -111,7 +111,8 @@ const sim = d3.forceSimulation([])
       if (d.band > 0 && d.y < ay + gapB) d.vy += ((ay + gapB) - d.y) * 0.5;
     }
   })
-  .on('tick', draw);
+  .on('tick', draw)
+  .stop();  // d3 starts ticking at once; the first ticks would paint before loadColors() has run
 
 // ------------------------------------------------------------------ görünüm
 function setView(t0, t1, keepNodes = true) {
@@ -1232,9 +1233,9 @@ const FITNESS_SUBTABS = ['nutrition', 'body', 'protocol'];
 const FITNESS_SUBTAB_KEY = 'defter.fitnessSubtab';
 const HEALTH_SUBTABS = ['conditions', 'bloodwork', 'bp', 'imaging'];
 const HEALTH_SUBTAB_KEY = 'defter.healthSubtab';
-const CAREER_SUBTABS = ['path', 'applications', 'education'];
+const CAREER_SUBTABS = ['applications', 'path', 'education'];
 let activeTab = 'tl';
-let activeCareerSubtab = 'path';
+let activeCareerSubtab = 'applications';
 let activeFitnessSubtab = (() => {
   try {
     const saved = localStorage.getItem(FITNESS_SUBTAB_KEY);
@@ -1315,7 +1316,7 @@ function setHealthSubtab(subtab, { updateHash = true } = {}) {
 }
 
 function setCareerSubtab(subtab) {
-  activeCareerSubtab = CAREER_SUBTABS.includes(subtab) ? subtab : 'path';
+  activeCareerSubtab = CAREER_SUBTABS.includes(subtab) ? subtab : 'applications';
   for (const btn of document.querySelectorAll('[data-career-subtab]')) {
     const on = btn.dataset.careerSubtab === activeCareerSubtab;
     btn.classList.toggle('on', on);
@@ -1324,7 +1325,7 @@ function setCareerSubtab(subtab) {
   for (const panel of document.querySelectorAll('[data-career-panel]')) {
     panel.hidden = panel.dataset.careerPanel !== activeCareerSubtab;
   }
-  const nextHash = activeCareerSubtab === 'path' ? '#career' : `#career/${activeCareerSubtab}`;
+  const nextHash = activeCareerSubtab === 'applications' ? '#career' : `#career/${activeCareerSubtab}`;
   if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
   $('#career').scrollTop = 0;
 }
@@ -1384,7 +1385,7 @@ function setTab(tab) {
     history.replaceState(null, '', '#mail');
     loadMail();
   } else if (tab === 'career') {
-    setCareerSubtab(location.hash.match(CAREER_HASH)?.[1] || (location.hash === '#career' ? 'path' : activeCareerSubtab));
+    setCareerSubtab(location.hash.match(CAREER_HASH)?.[1] || (location.hash === '#career' ? 'applications' : activeCareerSubtab));
     loadCareer();
   } else if (tab === 'fitness') {
     const m = location.hash.match(FITNESS_HASH);
