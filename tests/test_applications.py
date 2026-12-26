@@ -19,6 +19,14 @@ def letter(day, sender, title, text="", out=False, thread=None):
     return A.mail(f"{day}T10:00:00Z", day, title, sender, to, text, "out" if out else "in", thread, href="#")
 
 
+def test_the_copy_with_words_wins_over_one_padded_with_invisible_characters():
+    title, sender = "New message for Built by the Sea: a harbour hackathon", "Harbour <info@harbour.test>"
+    padded = letter("2027-01-05", sender, title, "A host sent you a message. " + "\u200c\u200b" * 100)
+    full = letter("2027-01-05", sender, title, "Thank you for applying to the Harbour Hackathon.")
+    for mails in ([padded, full], [full, padded]):
+        assert [r["company"] for r in A.build([], mails, {})] == ["harbour hackathon"]
+
+
 def ledger(tmp_path, rows=""):
     path = tmp_path / A.LEDGER
     path.parent.mkdir(parents=True, exist_ok=True)

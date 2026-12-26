@@ -492,10 +492,10 @@ def build(ledger: list[dict], mails: list[dict], undone: dict, ignore: list[str]
     lands there instead of making the row again.
     """
     rows = ledger
-    # One mail can sit in more than one mailbox; the copy with the most text wins.
+    # One mail can sit in more than one mailbox; the copy with the most words wins, not the one padded with invisible characters.
     best: dict[str, dict] = {}
     for m in mails:
-        if m["key"] not in best or len(m["text"]) > len(best[m["key"]]["text"]):
+        if m["key"] not in best or sum(map(str.isalnum, m["text"])) > sum(map(str.isalnum, best[m["key"]]["text"])):
             best[m["key"]] = m
     events = [(m["at"], "mail", m) for m in best.values()] + [(f"{r['date']}T23:59:59+00:00", "record", r) for r in records]
     for _, source, item in sorted(events, key=lambda e: (datetime.fromisoformat(e[0]), e[1])):
