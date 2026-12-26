@@ -193,6 +193,7 @@ def shares(a: str, b: str) -> int:
 
 def _clean(name: str) -> str:
     name = re.sub(r"\s+", " ", re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", "", name)).strip(" \t\"'’.,:;!|–—-")
+    name = re.sub(r"^(an?|the|our|your) ", "", name)  # lower case only: "a spring hackathon", but "The Harbour"
     return name if 1 < len(name) <= 80 else ""
 
 
