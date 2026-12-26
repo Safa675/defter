@@ -36,8 +36,10 @@ attachments are not read.
 `defter mail-sync` reads mail over IMAP (Gmail / Google Workspace on `imap.gmail.com:993`, Proton Mail Bridge on
 `127.0.0.1:1143` via STARTTLS, or generic `imaps://` / `imap+starttls://` servers) with one password per account in the
 system keyring. It opens All Mail read-only and fetches with BODY.PEEK, so nothing is marked as read, and keeps headers,
-labels, thread and a 200-character snippet per message, never whole bodies or attachments. Each run fetches only mail
-newer than the last.
+labels, thread and a 200-character snippet per message, never attachments. Each run fetches only mail newer than the
+last. The one exception to the snippet: mail that belongs to a job, accelerator, grant or competition application also
+has its full text kept in `gmail/<address>/applications.jsonl`, because verdicts often come after the snippet. `refresh`
+does not load that file; only the Career page and this command read it.
 
 1. `sudo apt install libsecret-tools`
 2. **Gmail / Google Workspace:** Create an App Password per account (myaccount.google.com/apppasswords) and store it in
