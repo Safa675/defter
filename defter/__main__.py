@@ -151,6 +151,8 @@ def main():
             child.add_argument("--with-life", action="store_true", help="Keep mail, WhatsApp, calendar and contacts too")
         if command == "mail-sync":
             child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder (gmail/accounts)")
+            child.add_argument("--vault", type=Path, default=Path(os.environ.get("BRAIN_REPO", "~/brain/repo")).expanduser(),
+                               help="Vault with the career list; mail about those applications keeps its full text")
         if command == "keep-sync":
             child.add_argument("--life", type=Path, default=DEFAULT_LIFE, help="Life folder for the local Keep snapshot")
         if command == "github-sync":
@@ -209,7 +211,7 @@ def main():
             print(json.dumps(export_box(args.db, args.out, args.with_life)))
             return
         if args.command == "mail-sync":
-            for label, outcome in mail_sync(args.life).items():
+            for label, outcome in mail_sync(args.life, vault=args.vault if args.vault.is_dir() else None).items():
                 print(f"{label}: {outcome}")
             return
         if args.command == "github-sync":
