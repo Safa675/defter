@@ -87,7 +87,8 @@ const loadConnections = (() => {
     }
   }
 
-  function renderCard(it) {
+  function renderCard(card) {
+    const it = { ...card, ...card.i18n?.[I18N.getLang()] };
     const st = it.status || 'disconnected';
     const range = fmtRange(it.first, it.last);
     const updated = fmtStamp(it.updated_at);
@@ -205,6 +206,8 @@ const loadConnections = (() => {
       if (request === ctrl) refreshBtn.disabled = false;
     }
   }
+
+  window.addEventListener('defter:lang', () => { if (!$('#connections').hidden) load(); });
 
   return load;
 })();

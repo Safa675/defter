@@ -6,6 +6,7 @@ Layout of the life folder (default data/private/life, outside git):
     gmail/<address>/    written by `defter mail-sync` (defter.mail, IMAP), same limits. Use this or mbox, not both.
     contacts/*.vcf      Takeout > Contacts, or any vCard export
     keep/*.json         Google Keep snapshots
+    strava/             Strava bulk export zip or its activities.csv (defter.strava)
     whatsapp/*.txt|zip  WhatsApp "Export chat" files (without media)
     whatsapp/web-sync.jsonl  optional, written by extensions/whatsapp-web on 127.0.0.1
     me.txt              optional, one per line: your WhatsApp display names and e-mail addresses
@@ -34,6 +35,8 @@ from defter.timeline.sources.contacts import e164, whatsapp_jid
 from defter.timeline.timeutil import DEFAULT_TZ
 
 from . import github as github_source
+from . import strava
+from .export_files import import_safely
 from .keep import ingest_keep, save_takeout
 from .whatsapp_web import load_web_messages
 
@@ -468,8 +471,9 @@ def read_me(folder: Path) -> set[str]:
         if path.is_file() else set()
 
 
-def ingest_life(conn, folder: Path) -> dict:
-    """Ingest whatever the life folder holds. Mail goes before contacts so a card joins the person its address made."""
+def ingest_life(conn, folder: Path, vault: Path | None = None) -> dict:
+    """Ingest whatever the life folder holds. Mail goes before contacts so a card joins the person its address made.
+    `vault` is where the Strava ledger goes when BRAIN_REPO is not set."""
     me, stats = read_me(folder), {}
     if (folder / "whatsapp").is_dir() and any((folder / "whatsapp").glob("*")):
         stats["whatsapp"] = ingest_whatsapp(conn, folder / "whatsapp", me)
@@ -487,6 +491,11 @@ def ingest_life(conn, folder: Path) -> dict:
     keep_count = ingest_keep(conn, folder / "keep")
     if keep_count is not None:
         stats["keep"] = keep_count
+    exports = {"strava": lambda sub: strava.ingest(conn, sub, vault)}
+    for name, run in exports.items():
+        sub = folder / name
+        if sub.is_dir() and (result := import_safely(conn, sub, lambda: run(sub))) is not None:
+            stats[name] = result
     return stats
 
 

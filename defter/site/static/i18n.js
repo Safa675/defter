@@ -1034,5 +1034,10 @@ window.I18N = (() => {
     if (btn) setLang(btn.dataset.setLang);
   });
 
-  return { getLang, setLang, locale, months, weekdays, t, pick, fmtNum, fmtDate, fmtShortDate, fmtMonthTitle, apply };
+  // Lets a feature keep its strings in its own file.
+  function extend(more) {
+    for (const lang of Object.keys(more)) Object.assign(DICT[lang], more[lang]);
+  }
+
+  return { extend, getLang, setLang, locale, months, weekdays, t, pick, fmtNum, fmtDate, fmtShortDate, fmtMonthTitle, apply };
 })();

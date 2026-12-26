@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 from defter.timeline import db
 from defter.site import auth as authmod
-from defter.site import blood_pressure, career, connections, health, macros, mail_view, progress, protocol, record_search
+from defter.site import activities, blood_pressure, career, connections, health, macros, mail_view, progress, protocol, record_search
 from defter.site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
@@ -41,7 +41,8 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
                 "connections.js": "text/javascript", "blood-pressure.js": "text/javascript",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
-                "career.js": "text/javascript"}
+                "career.js": "text/javascript", "activities.js": "text/javascript",
+                "i18n-sources.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -436,6 +437,14 @@ def make_handler(app: App):
                     return self.json(macros.read(Path(vault)))
                 except (OSError, ValueError, KeyError, TypeError, csv.Error):
                     return self.json({"error": "Makro kayıtları okunamadı."}, 503)
+            if path == "/api/activities":
+                vault = os.environ.get("BRAIN_REPO")
+                if not vault or s.require_synthetic or s.model().synthetic:
+                    return self.json({"activities": []})
+                try:
+                    return self.json(activities.read(Path(vault)))
+                except (OSError, ValueError, csv.Error):
+                    return self.json({"error": "Aktivite kayıtları okunamadı."}, 503)
             if path == "/api/bp":
                 vault = os.environ.get("BRAIN_REPO")
                 if not vault or s.require_synthetic or s.model().synthetic:

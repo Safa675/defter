@@ -295,7 +295,7 @@ const loadMacros = (() => {
     const totals = (t ? targetScale(tr('macro.energy'), day?.kcal, t.kcal_min, t.kcal_max, 'kcal', 'energy', t.maintenance_kcal) +
       targetScale(tr('macro.protein'), day?.protein_g, t.protein_min_g, t.protein_max_g, 'g', 'protein') :
       day ? `<p>${amount(day.kcal, 'kcal')} · ${tr('macro.protein')} ${amount(day.protein_g, 'g')}</p>` : '') +
-      macroRow(day);
+      macroRow(day) + Activities.block(selectedDay, selectedDay, data);
     const mealBlock = day ? `<div class="fitness-meal-head"><h3>${tr('macro.meals')}</h3>
       ${day.closed ? '' : `<span>${tr('macro.open')}</span>`}</div>
       ${detail(day)}` : `<p class="muted fitness-empty">${tr('macro.no_day')}</p>`;
@@ -346,10 +346,10 @@ const loadMacros = (() => {
           <summary>${tr('macro.selected_days', { n: r.rows.length })}</summary>
           <div class="macro-table-wrap fitness-range-table-wrap">
             <table class="macro-table fitness-range-table">
-              <thead><tr><th scope="col">${tr('macro.day_col')}</th><th scope="col">kcal</th><th scope="col">P</th><th scope="col">C</th><th scope="col">F</th></tr></thead>
+              <thead><tr><th scope="col">${tr('macro.day_col')}</th><th scope="col">kcal</th>${Activities.head()}<th scope="col">P</th><th scope="col">C</th><th scope="col">F</th></tr></thead>
               <tbody>${r.rows.map(row => `<tr data-pick-date="${row.date}" class="${row.closed ? '' : 'range-row-open'}" title="${esc(tr('macro.click_day_tip'))}">
                 <th scope="row">${I18N.fmtShortDate(toT(row.date))}${row.closed ? '' : ' *'}</th>
-                <td>${row.kcal == null ? '—' : fmt(Math.round(row.kcal))}</td>
+                <td>${row.kcal == null ? '—' : fmt(Math.round(row.kcal))}</td>${Activities.cell(row.date)}
                 <td>${row.protein_g == null ? '—' : fmt(row.protein_g)}</td>
                 <td>${row.carbs_g == null ? '—' : fmt(row.carbs_g)}</td>
                 <td>${row.fat_g == null ? '—' : fmt(row.fat_g)}</td>
@@ -359,7 +359,7 @@ const loadMacros = (() => {
         </details>`
       : `<p class="muted fitness-empty">${tr('macro.no_range_days')}</p>`;
 
-    $('#fitness-day-detail').innerHTML = scales + statCards +
+    $('#fitness-day-detail').innerHTML = scales + statCards + Activities.block(r.startDate, r.endDate, data) +
       `<p class="fitness-range-meta">${metaBits.join(' · ')}</p>` + rowsHtml;
   }
 
@@ -656,7 +656,7 @@ const loadMacros = (() => {
     status.hidden = false;
     status.textContent = tr('macro.loading');
     try {
-      const response = await api('/api/macros', { signal: current.signal });
+      const [response] = await Promise.all([api('/api/macros', { signal: current.signal }), Activities.load()]);
       if (current.signal.aborted) return;
       const today = response.today || localDate.format(new Date());
       if (!selectedDay || selectedDay === data?.today) selectedDay = today;
