@@ -14,6 +14,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import TypedDict
 
+from defter.timeline.db import open_ro
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS brain_change (
     ref TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT, hash TEXT,
@@ -93,7 +95,7 @@ def delta(path: Path, since: str | None = None, cursor: str | None = None, kinds
         where.append(f"c.kind IN ({','.join('?' * len(kinds))})")
         args += kinds
     limit = max(1, min(limit, 200))
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+    with closing(open_ro(path)) as conn:
         if not conn.execute("SELECT name FROM sqlite_master WHERE name='brain_change'").fetchone():
             raise ValueError("No change log yet. Run refresh.")
         rows = conn.execute(

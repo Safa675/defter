@@ -82,7 +82,7 @@ class Decisions:
         """Salt okunur: okumak dosyayı değiştirmez (sütun göçü yalnız yazmada)."""
         if not self.path.exists():
             return []
-        conn = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        conn = db.open_ro(self.path)
         conn.row_factory = sqlite3.Row
         with closing(conn):
             try:

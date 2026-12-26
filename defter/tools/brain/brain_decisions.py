@@ -187,7 +187,9 @@ def commits_and_mail(db: Path | None, since: str) -> list[dict]:
     if not db or not db.is_file():
         return []
     out = []
-    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+    # Not mode=ro: after a restart in the middle of a write, only a connection that may write can undo that write.
+    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=rw", uri=True, timeout=30.0)) as conn:
+        conn.execute("PRAGMA query_only = ON")
         for kind, ref, day, title, body, payload in conn.execute(
                 "SELECT kind, external_id, local_date, title, substr(body, 1, 400), payload FROM event "
                 "WHERE kind IN ('commit', 'email') AND local_date > ?", (since,)):

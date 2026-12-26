@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 import numpy as np
-from defter.timeline.db import fold_tr
+from defter.timeline.db import fold_tr, open_ro
 
 NOTE_KIND = "brain_note"
 CHAT_KINDS = ("brain_conversation", "brain_session")
@@ -238,6 +238,7 @@ def copy_vectors(source: Path, path: Path) -> int:
             conn.execute("PRAGMA busy_timeout = 30000")
             if not conn.execute("SELECT name FROM sqlite_master WHERE name='passage'").fetchone():
                 raise ValueError("No passage table. Run refresh first.")
+            open_ro(source).close()  # an attached database cannot undo a cut-off write itself
             conn.execute("ATTACH DATABASE ? AS other", (source.resolve().as_uri() + "?mode=ro",))
             if not conn.execute("SELECT name FROM other.sqlite_master WHERE name='embedding'").fetchone():
                 raise ValueError(f"No vectors in {source}")
@@ -260,6 +261,7 @@ def export_vectors(path: Path, out: Path) -> int:
     """
     if out.exists():
         raise ValueError(f"{out} exists; remove it first")
+    open_ro(path).close()  # an attached database cannot undo a cut-off write itself
     with closing(sqlite3.connect(out)) as conn:
         conn.execute("ATTACH DATABASE ? AS src", (path.resolve().as_uri() + "?mode=ro",))
         conn.execute("CREATE TABLE embedding (hash TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL, "
@@ -437,7 +439,7 @@ def recall(path: Path, query: str, start: str | None = None, end: str | None = N
     if start and end and start > end:
         raise ValueError("The start date must be on or before the end date")
     limit, conversations = max(1, min(limit, 30)), max(0, min(conversations, 20))
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+    with closing(open_ro(path)) as conn:
         conn.execute("BEGIN")
         semantic, warning = _semantic(conn, path, query, start, end, embedder)
         keyword = {True: (_keyword(conn, query, (NOTE_KIND,), start, end, CANDIDATES), {}),

@@ -32,8 +32,7 @@ mcp = MCPServer("Defter", instructions=(
 
 
 def _conn() -> sqlite3.Connection:
-    path = db.default_db_path()
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    return db.open_ro(db.default_db_path())
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False))

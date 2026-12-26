@@ -13,6 +13,8 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+from defter.timeline.db import open_ro
+
 BOX_KINDS = ("brain_note", "brain_conversation", "brain_session")
 _PER_EVENT = (("brain_reference", "event_id"), ("passage", "event_id"), ("event_person", "event_id"),
               ("media", "event_id"), ("tag", "event_id"), ("event_track", "event_id"))
@@ -30,7 +32,7 @@ def export_box(db: Path, out: Path, with_life: bool = False) -> dict:
     dropped = f"SELECT id FROM event WHERE kind NOT IN ({kinds})"
     with tempfile.TemporaryDirectory(dir=out.parent) as work_dir:
         work = Path(work_dir) / "work.sqlite"
-        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as src, \
+        with closing(open_ro(db)) as src, \
                 closing(sqlite3.connect(work)) as copy:
             src.backup(copy)
         with closing(sqlite3.connect(work)) as conn:
@@ -58,7 +60,7 @@ def export_box(db: Path, out: Path, with_life: bool = False) -> dict:
                     conn.execute(f"INSERT INTO {fts}({fts}) VALUES ('optimize')")
                     conn.commit()
             conn.execute("VACUUM INTO ?", (str(out),))
-    with closing(sqlite3.connect(out.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+    with closing(open_ro(out)) as conn:
         counts = dict(conn.execute("SELECT kind, count(*) FROM event GROUP BY kind").fetchall())
         vectors = conn.execute("SELECT count(*) FROM embedding").fetchone()[0] if "embedding" in tables else 0
     out.chmod(0o600)
@@ -66,7 +68,7 @@ def export_box(db: Path, out: Path, with_life: bool = False) -> dict:
 
 
 def _kinds(db: Path):
-    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+    with closing(open_ro(db)) as conn:
         return conn.execute("SELECT DISTINCT kind FROM event").fetchall()
 
 
@@ -79,7 +81,7 @@ LOCKED_MESSAGE = ("Memory is locked on this machine: its contents are kept only 
 def is_locked(path: Path) -> bool:
     """True for the placeholder database that stands in while memory is locked."""
     try:
-        with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        with closing(open_ro(Path(path))) as conn:
             return bool(conn.execute("SELECT 1 FROM meta WHERE key='memory_locked'").fetchone())
     except sqlite3.Error:
         return False

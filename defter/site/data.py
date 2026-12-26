@@ -85,7 +85,7 @@ def _read_self_identities(life_dir: Path | None) -> tuple[set[str], set[str]]:
 
 
 def open_ro(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=15.0, check_same_thread=False)
+    conn = db.open_ro(path, timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 

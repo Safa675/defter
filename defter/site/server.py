@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -51,6 +52,7 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 undo_lock = threading.Lock()
+STOP_SECONDS = 60  # how long stopping waits for running saves; systemd kills after 90
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
 
 CSP_APP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -113,12 +115,37 @@ def wa_sync_token(auth_root: Path, *, create: bool = False) -> str | None:
     return tok
 
 
+class Saves:
+    """The requests that may be writing. Stopping refuses new ones and waits for the running ones."""
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._running = 0
+        self._stopping = False
+
+    def begin(self) -> bool:
+        with self._changed:
+            self._running += not self._stopping
+            return not self._stopping
+
+    def end(self):
+        with self._changed:
+            self._running -= 1
+            self._changed.notify_all()
+
+    def stop(self, seconds: float) -> bool:
+        with self._changed:
+            self._stopping = True
+            return self._changed.wait_for(lambda: not self._running, seconds)
+
+
 class App:
     def __init__(self, store: Store | None = None, auth: authmod.Auth | None = None):
         self.store = store or Store()
         self.people = Pages(self.store)
         self.auth = auth or authmod.Auth()
         self.origins = allowed_origins()
+        self.saves = Saves()
 
 
 def make_handler(app: App):
@@ -297,16 +324,26 @@ def make_handler(app: App):
         def do_POST(self):
             self._t0 = time.monotonic()
             path = urlsplit(self.path).path
-            if path == "/api/whatsapp-web/sync":
-                self._body = self.read_body(limit=WA_SYNC_BODY_LIMIT)
-                try:
-                    return self.wa_web_sync()
-                except (ValueError, KeyError, TypeError):
-                    return self.json({"error": "istek"}, 400, headers=self.extension_cors_headers())
-                except Exception as e:  # noqa: BLE001
-                    sys.stderr.write(f"hata {path}: {type(e).__name__}\n")
-                    return self.json({"error": "sunucu"}, 500, headers=self.extension_cors_headers())
-            self._body = self.read_body()
+            sync = path == "/api/whatsapp-web/sync"
+            self._body = self.read_body(limit=WA_SYNC_BODY_LIMIT) if sync else self.read_body()
+            if not app.saves.begin():
+                self.close_connection = True
+                return self.json({"error": "kapaniyor"}, 503, headers=self.extension_cors_headers() if sync else None)
+            try:
+                return self.sync_post(path) if sync else self.page_post(path)
+            finally:
+                app.saves.end()
+
+        def sync_post(self, path: str):
+            try:
+                return self.wa_web_sync()
+            except (ValueError, KeyError, TypeError):
+                return self.json({"error": "istek"}, 400, headers=self.extension_cors_headers())
+            except Exception as e:  # noqa: BLE001
+                sys.stderr.write(f"hata {path}: {type(e).__name__}\n")
+                return self.json({"error": "sunucu"}, 500, headers=self.extension_cors_headers())
+
+        def page_post(self, path: str):
             try:
                 if not self.same_origin():
                     return self.send(403, b"origin")
@@ -733,7 +770,18 @@ def serve(host: str, port: int):
     if not app.auth.configured():
         sys.stderr.write("UYARI: şifre ayarlanmamış; site hiçbir veri dönmez. `src/site/cfv-site set-password`\n")
     sys.stderr.write(f"cfv-site http://{host}:{port}  db={app.store.db_path}\n")
-    httpd.serve_forever()
+
+    def stop(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # systemd and uv both send it, so it arrives twice
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()
+        if not app.saves.stop(STOP_SECONDS):
+            sys.stderr.write(f"cfv-site: a save was still running after {STOP_SECONDS} s; stopped anyway\n")
 
 
 def main(argv=None):

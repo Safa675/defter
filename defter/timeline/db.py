@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
+from contextlib import closing
 from importlib.resources import files
 from pathlib import Path
 
@@ -30,6 +32,29 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
+
+
+def open_ro(path: Path, timeout: float = 30.0, **options) -> sqlite3.Connection:
+    """Open a database that Defter itself writes, for reading only.
+
+    A write that was cut off (a restart, a power loss) leaves a journal beside the file. Only a writer can undo that
+    write, and until then every read fails. So undo it here and read again. A write still in progress is not touched:
+    SQLite tells the two apart by the writer's lock.
+    """
+    path = Path(path).resolve()
+    for attempt in range(3):
+        conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=timeout, **options)
+        try:
+            conn.execute("SELECT 1 FROM sqlite_master").fetchone()
+            return conn
+        except sqlite3.DatabaseError as e:
+            conn.close()
+            if attempt == 2 or getattr(e, "sqlite_errorcode", None) != sqlite3.SQLITE_READONLY_ROLLBACK:
+                raise
+        with closing(sqlite3.connect(path, timeout=timeout)) as writer:
+            writer.execute("SELECT 1 FROM sqlite_master").fetchone()
+        sys.stderr.write(f"defter: undid a write to {path.name} that was cut off\n")
+    raise AssertionError("unreachable")
 
 
 def init_db(path: Path | None = None) -> Path:

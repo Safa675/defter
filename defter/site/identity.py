@@ -23,6 +23,8 @@ from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
+from defter.timeline import db
+
 Key = tuple[str, str]  # (source_kind, alias)
 
 UID = re.compile(r"^k[0-9a-f]{12}$")
@@ -91,7 +93,7 @@ class Identity:
         if self.path is None or not self.path.exists():
             return {}
         try:
-            with closing(sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=15.0)) as conn:
+            with closing(db.open_ro(self.path, timeout=15.0)) as conn:
                 return {(k, a): u for k, a, u in conn.execute("SELECT kind, alias, uid FROM links")}
         except sqlite3.DatabaseError:
             return {}

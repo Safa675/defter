@@ -461,7 +461,7 @@ def refresh(path: Path, vault: Path, calendars=(), sessions: Path | None = None,
             stage = Path(temporary.name)
         try:
             if path.exists():
-                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)) as old:
+                with closing(db.open_ro(path)) as old:
                     if not old.execute("SELECT name FROM sqlite_master WHERE name='event'").fetchone():
                         raise ValueError("Expected a CFV database. Rebuild the old synthetic demo with load.")
                     with closing(sqlite3.connect(stage)) as copy:
@@ -515,7 +515,7 @@ def refresh(path: Path, vault: Path, calendars=(), sessions: Path | None = None,
 def load_demo(path: Path = DEFAULT_DB):
     if path.exists():
         try:
-            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            with closing(db.open_ro(path)) as conn:
                 marker = conn.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
                 tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 old_demo = "record" in tables
@@ -572,7 +572,7 @@ def lookup(path: Path, topic: str, start: str | None = None, end: str | None = N
         date.fromisoformat(end)
     if start and end and start > end:
         raise ValueError("The start date must be on or before the end date")
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+    with closing(db.open_ro(path)) as conn:
         conn.execute("BEGIN")
         hits = search.search(conn, topic, start=start, end=end, limit=12)
         conn.row_factory = sqlite3.Row
@@ -636,7 +636,7 @@ def read(path: Path, reference: str, offset: int = 0, limit: int = 20000) -> Rea
         alt_paths.append("distillations/" + note_path[4:])
     elif note_path.startswith("distillations/"):
         alt_paths.append("log/" + note_path[14:])
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+    with closing(db.open_ro(path)) as conn:
         conn.row_factory = sqlite3.Row
         query = ("SELECT r.ref, e.kind, e.title, e.start_utc, e.body, e.payload, s.raw_path FROM brain_reference r "
                  "JOIN event e ON e.id=r.event_id JOIN source s ON s.id=e.source_id WHERE e.kind != 'dream' AND ")
