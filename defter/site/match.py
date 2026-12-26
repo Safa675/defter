@@ -71,7 +71,7 @@ def norm_name(s: str | None) -> str:
 def phone_digits(alias: str) -> str | None:
     """WhatsApp JID ('900001234567@s.whatsapp.net') ya da rehber numarası → yalnız rakam."""
     head = alias.split("@", 1)[0]
-    if alias.endswith("@g.us") or "-" in head:
+    if alias.endswith(("@g.us", "@lid")) or "-" in head:  # @lid: numarasız WhatsApp hesabı, rakamları numara değil
         return None
     d = re.sub(r"\D", "", head)
     return d if len(d) >= 8 else None
@@ -101,6 +101,7 @@ class Alias:
     name: str
     norm: str
     book_only: bool = False  # yalnız rehberde: veride olayı yok, ad önerisi üretilmez
+    spare: bool = False  # telefonu bilinen hesabın @lid adı: aynı kişide numarası var, ayrıca önerilmez
 
 
 @dataclass
@@ -118,10 +119,24 @@ def load_aliases(conn) -> dict[Key, Alias]:
     book -= {r[0] for r in conn.execute("SELECT DISTINCT person_id FROM event_person")}
     for pid, sk, alias, name, disp in conn.execute(
             "SELECT pa.person_id, pa.source_kind, pa.alias, pa.name, p.display_name "
-            "FROM person_alias pa JOIN person p ON p.id = pa.person_id WHERE p.is_me = 0"):
+            "FROM person_alias pa JOIN person p ON p.id = pa.person_id WHERE p.is_me = 0 "
+            "ORDER BY pa.source_kind, pa.alias"):  # sıra sabit: aynı veri her kuruluşta aynı grupları verir
         nm = name or disp or alias
+        if sk == "whatsapp" and "@" in nm and nm == alias:  # adsız hesap: kimlik ad değildir
+            out[(sk, alias)] = Alias((sk, alias), pid, f"WhatsApp …{alias.split('@', 1)[0][-4:]}", "", pid in book)
+            continue
         out[(sk, alias)] = Alias((sk, alias), pid, nm, norm_name(nm), pid in book)
+    numbered = {al.person_id for k, al in out.items() if k[0] == "whatsapp" and phone_digits(k[1])}
+    for (sk, alias), al in out.items():
+        al.spare = sk == "whatsapp" and alias.endswith("@lid") and al.person_id in numbered
     return out
+
+
+def moved_aliases(conn) -> dict[Key, Key]:
+    """Kimliği sonradan belli olan adlar: ('whatsapp', 'export:<ad>') → o hesabın bugünkü takma adı (defter.life)."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alias_moved'").fetchone():
+        return {}
+    return {(k, old): (k, new) for k, old, new in conn.execute("SELECT source_kind, old_alias, alias FROM alias_moved")}
 
 
 def _pair(a: Key, b: Key) -> tuple[Key, Key]:
@@ -161,12 +176,12 @@ def compute_candidates(aliases: dict[Key, Alias]) -> list[Candidate]:
     full_names: dict[tuple[str, str], set[int]] = defaultdict(set)
     buckets: dict[str, list[tuple[Alias, str]]] = defaultdict(list)
     for al in aliases.values():
-        if al.book_only:
+        if al.book_only or al.spare:
             continue
         names = [al.norm]
         if al.key[0] == "email":
             names.append(email_local_name(al.key[1]))
-        for n in set(filter(None, names)):
+        for n in sorted(set(filter(None, names))):  # sıra süreçten sürece değişmesin
             buckets[n.split()[0]].append((al, n))
         for n in {n.replace(".", "") for n in names if n}:
             full_names[(al.key[0], n)].add(al.person_id)
@@ -225,7 +240,7 @@ def card_candidates(conn, aliases: dict[Key, Alias]) -> list[Candidate]:
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contact_link'").fetchone():
         return []
     out = []
-    for card, kind, alias in conn.execute("SELECT card, source_kind, alias FROM contact_link"):
+    for card, kind, alias in conn.execute("SELECT card, source_kind, alias FROM contact_link ORDER BY 1, 2, 3"):
         a, b = ("contacts", card), (kind, alias)
         if a in aliases and b in aliases and not (kind == "email" and role_address(alias)):
             out.append(Candidate(*_pair(a, b), "contact_card", 0.97, {"card": aliases[a].name}))

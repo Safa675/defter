@@ -116,7 +116,7 @@ def surname_conflict(x: match.Alias, y: match.Alias) -> bool:
 def resolve(store, model=None) -> list[Proposal]:
     """Modelin bekleyen önerileri için öneri-karar listesi (yazmaz)."""
     m = model or store.model()
-    touched = store.decisions.touched()
+    touched = {m.pair_now(p) for p in store.decisions.touched()}
     out: list[Proposal] = []
     with closing(store.conn()) as conn:
         for c in m.candidates:
@@ -244,7 +244,7 @@ def _load_ai_cache(path: Path) -> dict:
 def resolve_ai(store, model=None, *, batch_size: int = AI_BATCH_SIZE, update_cache: bool = True) -> list[Proposal]:
     """Use an LLM over message context to settle remaining pending pairs that deterministic rules left open."""
     m = model or store.model()
-    touched = store.decisions.touched()
+    touched = {m.pair_now(p) for p in store.decisions.touched()}
     cache_file = _ai_cache_path(store)
     cache = _load_ai_cache(cache_file)
     pending = []

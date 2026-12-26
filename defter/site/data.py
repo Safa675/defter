@@ -130,7 +130,9 @@ class Model:
     def __init__(self, conn: sqlite3.Connection, decisions: Decisions, life_dir: Path | None = None):
         self.aliases = match.load_aliases(conn)
         self.candidates = match.read_candidates(conn, self.aliases)
-        self.effective = decisions.effective()
+        self.moved = match.moved_aliases(conn)
+        # kararlar id sırasıyla gelir: taşınan ad aynı çifte düşerse son karar geçerli
+        self.effective = {self.pair_now(p): d for p, d in decisions.effective().items()}
         r = match.build(self.aliases, self.candidates, self.effective)
         self.group_of, self.edges, self.status = r["group_of"], r["edges"], r["status"]
         # kanonik kişi kimliği = grubun en küçük person.id'si (ekranda geçici; kararlar alias'a bağlı)
@@ -241,6 +243,13 @@ class Model:
                 self.chat_members[chat][cid] += n
 
     # -- yardımcılar
+    def key_now(self, k: match.Key) -> match.Key:
+        """Karar yazıldığındaki takma ad → bugünkü (kimliği sonradan belli olan WhatsApp adı taşınmış olabilir)."""
+        return k if k in self.aliases else self.moved.get(k, k)
+
+    def pair_now(self, pair: tuple[match.Key, match.Key]) -> tuple[match.Key, match.Key]:
+        return ordered(self.key_now(pair[0]), self.key_now(pair[1]))
+
     def person_ids(self, cid: int) -> list[int]:
         return sorted({self.aliases[k].person_id for k in self.members.get(cid, [])})
 
@@ -690,7 +699,9 @@ class Store:
     def alias_view(self, m: Model, k: match.Key) -> dict:
         al = m.aliases[k]
         shown = k[1]
-        if k[0] in ("whatsapp", "phone") or (k[0] == "contacts" and k[1].startswith("+")):
+        if k[0] == "whatsapp" and k[1].endswith("@lid"):
+            shown = f"…{k[1].split('@', 1)[0][-4:]}"
+        elif k[0] in ("whatsapp", "phone") or (k[0] == "contacts" and k[1].startswith("+")):
             d = match.phone_digits(k[1])
             shown = f"…{d[-4:]}" if d else k[1]
         elif k[0] == "contacts":
@@ -859,7 +870,7 @@ class Store:
                  if status == "all" or x["status"] == status]
         hist = []
         for d in reversed(self.decisions.all()):
-            a, b = (d["a_kind"], d["a_alias"]), (d["b_kind"], d["b_alias"])
+            a, b = m.key_now((d["a_kind"], d["a_alias"])), m.key_now((d["b_kind"], d["b_alias"]))
             if a in m.aliases and b in m.aliases:
                 hist.append({"id": d["id"], "at": d["at"], "verdict": d["verdict"], "undone_at": d["undone_at"],
                              "actor": d.get("actor"), "method": d.get("method"),

@@ -5,6 +5,7 @@ Read-only local bridge from your open `https://web.whatsapp.com/` tab into your 
 - **Zero WhatsApp network traffic:** reads only your browser's local `model-storage` IndexedDB cache using WhatsApp Web's own in-memory `WAWebDbEncryptionKey` store.
 - **Zero phone dependency:** works as long as your laptop's normal `web.whatsapp.com` tab is open.
 - **Loopback-only & authenticated:** auto-pairs once with your logged-in local Defter session (`GET /api/whatsapp-web/pair`), stores a per-machine bearer token in Chrome local storage, and posts incremental batches to `POST /api/whatsapp-web/sync`.
+- **Stable senders:** a sender without a phone number keeps WhatsApp's own `…@lid` identifier, so a name change does not make a second person. When any local record (a lid mapping store, or the phone contact that points back at the lid) names the phone, the two are joined. Base64 placeholder names are dropped.
 - **Automatic deduplication:** merges cleanly with existing manual `.txt`/`.zip` exports in `data/private/life/whatsapp/`.
 
 ## Install (10 seconds)

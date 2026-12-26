@@ -5,6 +5,7 @@ import datetime as dt
 import fcntl
 import json
 import os
+import re
 import tempfile
 from contextlib import closing
 from pathlib import Path
@@ -47,11 +48,27 @@ MEDIA_LABELS = {
 MEDIA_TYPES = frozenset(MEDIA_LABELS)
 
 
+# WhatsApp keeps base64 placeholders such as "+AbC9…=" where a contact has no name yet. Never a human's name.
+JUNK_NAME = re.compile(r"^\+[A-Za-z0-9+/]*={1,2}$")
+_JID = re.compile(r"^[0-9A-Za-z.:_-]+@(?:lid|c\.us|s\.whatsapp\.net|g\.us)$")
+
+
 def _clean_str(val) -> str | None:
     if val is None:
         return None
     s = str(val).strip()
     return s or None
+
+
+def clean_name(val) -> str | None:
+    """A display name, or None for an empty one or a base64 placeholder."""
+    s = _clean_str(val)
+    return None if s is None or JUNK_NAME.match(s) else s
+
+
+def is_jid(name: str | None) -> bool:
+    """True when the "name" is only a WhatsApp identifier."""
+    return bool(name and _JID.match(name))
 
 
 def normalize_web_message(raw: dict) -> dict | None:
@@ -77,8 +94,8 @@ def normalize_web_message(raw: dict) -> dict | None:
 
     from_me = bool(raw.get("from_me"))
     chat_type = "group" if (raw.get("chat_type") == "group" or chat_jid.endswith("@g.us")) else "dm"
-    chat = _clean_str(raw.get("chat")) or chat_jid
-    sender = _clean_str(raw.get("sender"))
+    chat = clean_name(raw.get("chat")) or chat_jid
+    sender = clean_name(raw.get("sender"))
     sender_jid = _clean_str(raw.get("sender_jid"))
     raw_phone = _clean_str(raw.get("phone"))
     phone = e164(raw_phone.split("@")[0]) if raw_phone else None
@@ -111,6 +128,17 @@ def normalize_web_message(raw: dict) -> dict | None:
         "type": body_type,
         "text": body,
     }
+
+
+def _keep_known(rec: dict, prev: dict) -> dict:
+    """A later sync that no longer knows the sender's phone or name does not erase what an earlier one knew."""
+    if prev.get("sender_jid") == rec["sender_jid"]:
+        rec["phone"] = rec["phone"] or prev.get("phone")
+        if not rec["from_me"] and (rec["sender"] is None or is_jid(rec["sender"])):
+            rec["sender"] = prev.get("sender") or rec["sender"]
+    if is_jid(rec["chat"]):
+        rec["chat"] = prev.get("chat") or rec["chat"]
+    return rec
 
 
 def _atomic_write_text(path: Path, text: str, mode: int = 0o600) -> None:
@@ -191,7 +219,7 @@ def merge_web_messages(folder: Path, incoming: list[dict]) -> dict:
         if prev is None:
             existing[rec["id"]] = rec
             added += 1
-        elif prev != rec:
+        elif prev != _keep_known(rec, prev):
             existing[rec["id"]] = rec
             updated += 1
 
