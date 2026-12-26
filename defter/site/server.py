@@ -44,7 +44,7 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
                 "connections.js": "text/javascript", "blood-pressure.js": "text/javascript", "people.js": "text/javascript",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
-                "career.js": "text/javascript"}
+                "career.js": "text/javascript", "timeline-extras.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 undo_lock = threading.Lock()
