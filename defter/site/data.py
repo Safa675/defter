@@ -878,6 +878,7 @@ class Store:
                 "confidence": c.confidence, "evidence": c.evidence, "rank": c.rank, "status": x["status"],
                 "decision_id": dec["id"] if dec else None,
                 "decided_by": (dec.get("actor") or "owner") if dec else None,
+                "auto_method": dec.get("method") if dec else None,
                 "auto_method_label": match.METHOD_LABEL.get(dec.get("method") or "") if dec else None,
                 "auto_confidence": dec.get("confidence") if dec else None}
 

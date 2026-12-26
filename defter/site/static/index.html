@@ -50,6 +50,13 @@
         <span data-i18n="nav.mail">Mail</span>
       </span>
     </button>
+    <button data-tab="people">
+      <span class="tab-label">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7.5" r="2.5"/><circle cx="13.5" cy="8.5" r="2"/><path d="M2.8 15.5c.7-2.2 2.3-3.2 4.2-3.2s3.5 1 4.2 3.2M12 15.5c.4-1.5 1.4-2.3 2.8-2.3 1 0 1.8.4 2.4 1.3"/></svg>
+        <span data-i18n="nav.people">People</span>
+      </span>
+      <span id="badge" class="badge" data-i18n-title="people.pending" title="Pairs waiting under Same person?" hidden></span>
+    </button>
     <button data-tab="career">
       <span class="tab-label">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="15" height="10" rx="1.5"/><path d="M7 6.5V4.8A1.3 1.3 0 0 1 8.3 3.5h3.4A1.3 1.3 0 0 1 13 4.8v1.7M2.5 11h15"/></svg>
@@ -74,13 +81,6 @@
         <span data-i18n="nav.connections">Connections</span>
       </span>
       <span id="conn-badge" class="nav-pill" hidden></span>
-    </button>
-    <button data-tab="mx">
-      <span class="tab-label">
-        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7.5" r="2.5"/><circle cx="13.5" cy="8.5" r="2"/><path d="M2.8 15.5c.7-2.2 2.3-3.2 4.2-3.2s3.5 1 4.2 3.2M12 15.5c.4-1.5 1.4-2.3 2.8-2.3 1 0 1.8.4 2.4 1.3"/></svg>
-        <span data-i18n="nav.mx">Matches</span>
-      </span>
-      <span id="badge" class="badge" hidden></span>
     </button>
   </nav>
 
@@ -620,16 +620,26 @@
     </div>
   </section>
 
-  <section id="mx" class="view" aria-labelledby="mx-title" hidden>
-    <div class="mx-wrap">
-      <div class="mx-head">
-        <h1 id="mx-title" class="page-title" data-i18n="mx.title">Matches</h1>
-        <p class="muted" data-i18n="mx.subtitle">Records of the same person across sources. Decisions are stored separately and always reversible.</p>
-        <div id="mx-seg" class="seg"></div>
+  <section id="people" class="view" hidden aria-labelledby="people-title">
+    <div class="people-wrap">
+      <p id="people-status" role="status" hidden></p>
+      <button id="people-retry" type="button" data-i18n="fit.retry" hidden>Retry</button>
+      <div id="person" hidden></div>
+      <div id="people-home">
+        <h1 id="people-title" class="page-title" data-i18n="people.title">People</h1>
+        <p class="muted" data-i18n="people.subtitle">The people you have been in touch with lately, most active first. The list updates itself.</p>
+        <ul id="people-list" class="people-list"></ul>
+        <section id="mx" class="mx" tabindex="-1" aria-labelledby="mx-title">
+          <h2 id="mx-title" class="macro-days-title" data-i18n="mx.title">Same person?</h2>
+          <p class="muted" data-i18n="mx.subtitle">Records of the same person across sources. Decisions are stored separately and always reversible.</p>
+          <div id="mx-seg" class="seg"></div>
+          <div id="mx-list"></div>
+          <details>
+            <summary data-i18n="mx.history">Decision history</summary>
+            <div id="mx-hist"></div>
+          </details>
+        </section>
       </div>
-      <div id="mx-list"></div>
-      <h3 class="mx-h3" data-i18n="mx.history">Decision history</h3>
-      <div id="mx-hist"></div>
     </div>
   </section>
 
@@ -650,6 +660,7 @@
 <script src="/static/health.js"></script>
 <script src="/static/protocol.js"></script>
 <script src="/static/career.js"></script>
+<script src="/static/people.js"></script>
 <script src="/static/connections.js"></script>
 </body>
 </html>

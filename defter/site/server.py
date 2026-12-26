@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 from defter.timeline import db
 from defter.site import auth as authmod
-from defter.site import blood_pressure, career, connections, health, macros, mail_view, progress, protocol, record_search
+from defter.site import blood_pressure, career, connections, health, macros, mail_view, people, progress, protocol, record_search
 from defter.site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
@@ -41,7 +41,7 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
                 "connections.js": "text/javascript", "blood-pressure.js": "text/javascript",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
-                "career.js": "text/javascript"}
+                "career.js": "text/javascript", "people.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -109,6 +109,7 @@ def wa_sync_token(auth_root: Path, *, create: bool = False) -> str | None:
 class App:
     def __init__(self, store: Store | None = None, auth: authmod.Auth | None = None):
         self.store = store or Store()
+        self.people = people.Pages(self.store)
         self.auth = auth or authmod.Auth()
         self.origins = allowed_origins()
 
@@ -552,6 +553,12 @@ def make_handler(app: App):
                 if st not in ("pending", "auto", "dismissed", "same", "different", "blocked", "all"):
                     raise ValueError
                 return self.json(s.matches(st))
+            if path == "/api/people":
+                return self.json(app.people.list())
+            m = re.fullmatch(r"/api/people/(k[0-9a-f]{12})", path)
+            if m:
+                p = app.people.person(m.group(1))
+                return self.json(p) if p else self.json({"error": "yok"}, 404)
             m = re.fullmatch(r"/api/person/(k[0-9a-f]{12})", path)
             if m:
                 p = s.person(m.group(1))
