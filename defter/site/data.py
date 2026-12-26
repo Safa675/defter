@@ -20,8 +20,9 @@ from contextlib import closing
 from pathlib import Path
 
 from defter.timeline import db
-from defter.site import evidence, identity, match
+from defter.site import match
 from defter.site.decisions import Decisions, ordered
+from defter.site import evidence, identity
 
 PHOTO_KINDS = ("photo", "video")
 # Defter'in kayıtları (brain_* + commit): kürate notlar "note", sohbet arşivi "convo", git commit'leri "code" şeridine düşer.
