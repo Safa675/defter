@@ -62,7 +62,7 @@ def timeline(start: str, end: str, kinds: list[str] | None = None, limit: int = 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False))
 def digest(start: str, end: str) -> dict:
     """Dönem özeti: sayımlar, takvim, ödevler, fotolardaki kişiler, yerler, en çok yazışılan
-    sohbetler, ortalama adım/uyku."""
+    sohbetler, en çok dinlenen parçalar (top_tracks), ortalama adım/uyku."""
     return S.digest(_conn(), start, end)
 
 

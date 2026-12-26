@@ -16,6 +16,7 @@ Default `data/private/life` (outside git, mode 700):
 | `calendar/*.ics` | calendars | Google Takeout > Calendar |
 | `contacts/*.vcf` | contacts | Google Takeout > Contacts |
 | `me.txt` | optional: your WhatsApp display names and e-mail addresses, one per line | you |
+| `strava/`, `youtube-music/`, `linkedin/`, `instagram/` | official exports | see [exports.md](exports.md) |
 
 What is stored: every WhatsApp message (text, and `[medya]` for media), for mail only the headers and a 200-character
 snippet, never a whole body, for calendar the events, for contacts name, phone numbers and addresses. Media files and

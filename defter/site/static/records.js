@@ -31,6 +31,9 @@ function setupRecordView(tab, prefix) {
     note: ['records.kind.note', 'note'],
     keep_note: ['records.kind.keep', 'keep'],
     email: ['records.kind.email', 'email'],
+    linkedin: ['records.kind.linkedin', 'wa'],
+    linkedin_connection: ['records.kind.linkedin_connection', 'wa'],
+    instagram: ['records.kind.instagram', 'wa'],
   };
   const HARNESS_LABELS = {
     'claude-code': 'Claude Code',

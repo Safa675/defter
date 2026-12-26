@@ -31,8 +31,11 @@ const TYPES = {
 };
 const CAT_LABEL = { win: 'Başarı', work: 'İş / Proje', personal: 'Kişisel', health: 'Sağlık', infra: 'Altyapı' };
 const CAT_COLOR = { win: 'catWin', work: 'catWork', personal: 'catPersonal', health: 'catHealth', infra: 'catInfra' };
-const SRC = { contacts: 'Rehber', phone: 'Telefon', whatsapp: 'WhatsApp', 'iphone-photos': 'Fotoğraflar', email: 'E-posta' };
+const SRC = { contacts: 'Rehber', phone: 'Telefon', whatsapp: 'WhatsApp', 'iphone-photos': 'Fotoğraflar', email: 'E-posta', linkedin: 'LinkedIn', instagram: 'Instagram' };
 const KIND_TOT = { whatsapp: 'mesaj', photo: 'foto', video: 'video', calendar: 'etkinlik', note: 'not', convo: 'sohbet', email: 'e-posta', commit: 'commit' };
+for (const kind of ['linkedin', 'instagram', 'linkedin_connection', 'play', 'workout']) {
+  Object.defineProperty(KIND_TOT, kind, { get: () => I18N.t('kind.' + kind) });
+}
 const LANES = [  // names and units: tl.lane.* and tl.unit.* in i18n.js
   { key: 'code', color: 'code' },
   { key: 'email', color: 'email' },
@@ -41,6 +44,8 @@ const LANES = [  // names and units: tl.lane.* and tl.unit.* in i18n.js
   { key: 'note', color: 'note' },
   { key: 'photo', color: 'photos' },
   { key: 'calendar', color: 'calendar' },
+  { key: 'workout', color: 'workout' },
+  { key: 'music', color: 'music' },
 ];
 const PIN_COLORS = ['pin1', 'pin2', 'pin3'];
 const HOUR_SPAN_DAYS = 4.5;  // /api/hours serves at most 5 days, 0.25 of a day is loaded on each side
@@ -643,7 +648,7 @@ function resize() {
 
 function loadColors() {
   const C = S.colors;
-  for (const k of ['bg', 'bg2', 'bg3', 'line', 'line2', 'text', 'muted', 'accent', 'person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email', 'era', 'milestone', 'pin1', 'pin2', 'pin3']) {
+  for (const k of ['bg', 'bg2', 'bg3', 'line', 'line2', 'text', 'muted', 'accent', 'person', 'calendar', 'photos', 'note', 'chat', 'convo', 'code', 'email', 'workout', 'music', 'era', 'milestone', 'pin1', 'pin2', 'pin3']) {
     C[k] = css('--' + k);
   }
   C.catWin = css('--cat-win'); C.catWork = css('--cat-work'); C.catPersonal = css('--cat-personal');
@@ -1148,7 +1153,7 @@ async function openEvent(id, kind) {
   const time = e.time_quality === 'day' ? 'tüm gün' :
     new Date(e.start_utc).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) +
     (e.end_utc ? '–' + new Date(e.end_utc).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '');
-  const KIND_NAME = { note: 'Not', convo: 'Sohbet', calendar: 'Takvim', milestone: 'Dönüm noktası', era: 'Dönem' };
+  const KIND_NAME = { note: 'Not', convo: 'Sohbet', calendar: 'Takvim', milestone: 'Dönüm noktası', era: 'Dönem', workout: I18N.t('tl.kind.workout') };
   const dateLine = e.kind === 'era'
     ? `${fmtD(e.local_date)} – ${e.end_date ? fmtD(e.end_date) : 'devam ediyor'}`
     : `${fmtD(e.local_date)}${e.kind === 'milestone' ? '' : ' · ' + esc(time)}`;
@@ -1162,7 +1167,7 @@ async function openEvent(id, kind) {
     ${e.body_chars > (e.body || '').length ? `<div class="muted">… ilk ${e.body.length.toLocaleString('tr-TR')} karakter; toplam ${e.body_chars.toLocaleString('tr-TR')}. Tamamı için Defter'de <code>read</code>.</div>` : ''}
     ${e.kind === 'milestone' || e.kind === 'era' ? '' : `<h3>Kişiler</h3>${e.people.length ? `<div class="people">${e.people.map(p => `<button data-person="${p.id}">${esc(p.name)}</button>`).join('')}</div>` : '<div class="empty">Yok.</div>'}`}
     ${kind === 'note' || kind === 'convo' || kind === 'milestone' || kind === 'era' ? '' : `<h3>Bu sırada çekilen fotolar (${e.photos.length})</h3>${photoGrid(e.photos)}`}`);
-  $('.kind', pbody).style.color = e.category ? catCol(e.category) : S.colors[kind === 'note' ? 'note' : kind === 'convo' ? 'convo' : 'calendar'];
+  $('.kind', pbody).style.color = e.category ? catCol(e.category) : S.colors[kind === 'note' ? 'note' : kind === 'convo' ? 'convo' : kind === 'workout' ? 'workout' : 'calendar'];
   wirePanel(null);
   pbody.querySelector('[data-zoom-ev]')?.addEventListener('click', () => {
     if (e.kind === 'era') zoomTo(e.local_date, e.end_date || toD(Date.now()), 7);

@@ -18,6 +18,8 @@ SOURCES = {
     "chat": ("brain_conversation", "brain_session"),
     "note": ("brain_note", "note", "keep_note"),
     "email": ("email",),
+    "linkedin": ("linkedin", "linkedin_connection"),
+    "instagram": ("instagram",),
 }
 KINDS = tuple(kind for kinds in SOURCES.values() for kind in kinds)
 PAGE_SIZE = 30
@@ -228,7 +230,7 @@ def summary(row: sqlite3.Row) -> dict:
     item = {
         "id": row["id"], "key": source_key(row), "kind": row["kind"],
         "day": row["local_date"], "time": None if row["time_quality"] == "day" else local.strftime("%H:%M"),
-        "title": row["title"], "sender": payload.get("sender") if row["kind"] == "whatsapp" else None,
+        "title": row["title"], "sender": payload.get("sender") if row["kind"] in ("whatsapp", "linkedin", "instagram") else None,
         "source": payload.get("source_file") or row["raw_path"],
         "reference": payload.get("brain_ref"),
     }

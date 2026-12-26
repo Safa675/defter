@@ -133,6 +133,8 @@
             <label><input name="source" type="radio" value="chat"><span data-i18n="records.chats">AI chats</span></label>
             <label><input name="source" type="radio" value="whatsapp"><span data-i18n="records.whatsapp">WhatsApp</span></label>
             <label><input name="source" type="radio" value="email"><span data-i18n="records.email">Mail</span></label>
+            <label><input name="source" type="radio" value="linkedin"><span>LinkedIn</span></label>
+            <label><input name="source" type="radio" value="instagram"><span>Instagram</span></label>
           </fieldset>
           <details class="record-dates">
             <summary><span data-i18n="records.date">Date</span> <span id="record-date-count" hidden>· 1</span></summary>
@@ -440,6 +442,17 @@
           </div>
         </section>
 
+        <section id="activities" class="fitness-section" aria-labelledby="activities-title">
+          <div class="macro-section-head">
+            <h2 id="activities-title" class="macro-days-title" data-i18n="act.title">Activities</h2>
+            <div class="fitness-subtabs" role="group" aria-label="Activity period">
+              <button type="button" data-activity-days="7" class="on" aria-pressed="true">7 days</button>
+              <button type="button" data-activity-days="30" aria-pressed="false">30 days</button>
+            </div>
+          </div>
+          <div id="activities-body"></div>
+        </section>
+
         <section id="progress" class="fitness-section" tabindex="-1" aria-labelledby="progress-title">
           <div class="macro-section-head">
             <h2 id="progress-title" class="macro-days-title" data-i18n="prog.title">Gym Progress</h2>
@@ -658,9 +671,11 @@
 <script src="/static/d3-force.bundle.min.js"></script>
 <script src="/static/i18n.js"></script>
 <script src="/static/timeline-extras.js"></script>
+<script src="/static/i18n-sources.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/records.js"></script>
 <script src="/static/mail.js"></script>
+<script src="/static/activities.js"></script>
 <script src="/static/macros.js"></script>
 <script src="/static/blood-pressure.js"></script>
 <script src="/static/progress.js"></script>

@@ -6,6 +6,10 @@ Layout of the life folder (default data/private/life, outside git):
     gmail/<address>/    written by `defter mail-sync` (defter.mail, IMAP), same limits. Use this or mbox, not both.
     contacts/*.vcf      Takeout > Contacts, or any vCard export
     keep/*.json         Google Keep snapshots
+    strava/             Strava bulk export zip or its activities.csv (defter.strava)
+    youtube-music/      Takeout watch history, JSON or HTML (defter.youtube_music)
+    linkedin/           LinkedIn data export: messages.csv, Connections.csv (defter.linkedin)
+    instagram/          Meta "Download your information" JSON export (defter.instagram)
     whatsapp/*.txt|zip  WhatsApp "Export chat" files (without media)
     whatsapp/web-sync.jsonl  optional, written by extensions/whatsapp-web on 127.0.0.1
     me.txt              optional, one per line: your WhatsApp display names and e-mail addresses
@@ -34,6 +38,8 @@ from defter.timeline.sources.contacts import e164, whatsapp_jid
 from defter.timeline.timeutil import DEFAULT_TZ
 
 from . import github as github_source
+from . import instagram, linkedin, strava, youtube_music
+from .export_files import import_safely
 from .keep import ingest_keep, save_takeout
 from .whatsapp_web import clean_name, is_jid, load_web_messages
 
@@ -583,8 +589,9 @@ def read_me(folder: Path) -> set[str]:
         if path.is_file() else set()
 
 
-def ingest_life(conn, folder: Path) -> dict:
-    """Ingest whatever the life folder holds. Mail goes before contacts so a card joins the person its address made."""
+def ingest_life(conn, folder: Path, vault: Path | None = None) -> dict:
+    """Ingest whatever the life folder holds. Mail goes before contacts so a card joins the person its address made.
+    `vault` is where the Strava ledger goes when BRAIN_REPO is not set."""
     me, stats = read_me(folder), {}
     if (folder / "whatsapp").is_dir() and any((folder / "whatsapp").glob("*")):
         stats["whatsapp"] = ingest_whatsapp(conn, folder / "whatsapp", me)
@@ -602,6 +609,14 @@ def ingest_life(conn, folder: Path) -> dict:
     keep_count = ingest_keep(conn, folder / "keep")
     if keep_count is not None:
         stats["keep"] = keep_count
+    exports = {"strava": lambda sub: strava.ingest(conn, sub, vault),
+               "youtube-music": lambda sub: youtube_music.ingest(conn, sub),
+               "linkedin": lambda sub: linkedin.ingest(conn, sub, me),
+               "instagram": lambda sub: instagram.ingest(conn, sub, me)}
+    for name, run in exports.items():
+        sub = folder / name
+        if sub.is_dir() and (result := import_safely(conn, sub, lambda: run(sub))) is not None:
+            stats[name] = result
     return stats
 
 
@@ -609,6 +624,7 @@ _TAKEOUT = ((re.compile(r"(^|/)Calendar/[^/]+\.ics$", re.I), "calendar"),
             (re.compile(r"(^|/)Mail/[^/]+\.mbox$", re.I), "mail"),
             (re.compile(r"(^|/)Contacts/.+\.vcf$", re.I), "contacts"))
 _KEEP_TAKEOUT = re.compile(r"(^|/)Keep/[^/]+\.json$", re.I)
+_HISTORY_TAKEOUT = re.compile(r"(^|/)YouTube[^/]*/[^/]+/(watch-history|izleme[- ]geçmişi)\.(json|html)$", re.I)
 
 
 def unpack_takeout(zips: list[Path], folder: Path) -> dict[str, int]:
@@ -623,6 +639,14 @@ def unpack_takeout(zips: list[Path], folder: Path) -> dict[str, int]:
                         note = json.load(src)
                     if isinstance(note, dict) and ("textContent" in note or "listContent" in note or "title" in note):
                         keep_notes.append({**note, "exportName": Path(info.filename).name})
+                    continue
+                if _HISTORY_TAKEOUT.search(info.filename):
+                    # Named after the zip: a later export must not overwrite an earlier one's history.
+                    dest = folder / "youtube-music" / f"{path.stem}-{Path(info.filename).name}"
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(info) as src, open(dest, "wb") as out:
+                        shutil.copyfileobj(src, out)
+                    counts["youtube-music"] += 1
                     continue
                 for pattern, target in _TAKEOUT:
                     if pattern.search(info.filename):

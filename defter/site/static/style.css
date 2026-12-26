@@ -16,6 +16,7 @@
   --shadow: #25262218;
   --person: #436481; --calendar: #89541f; --photos: #29725e; --note: #65477d;
   --chat: #ae4c59; --convo: #315c7b; --code: #53722e; --email: #805122;
+  --workout: #1b7585; --music: #a3407c;
   --era: #456092; --milestone: #925d22;
   --cat-win: #956726; --cat-work: #456092; --cat-personal: #934c73;
   --cat-health: #29725e; --cat-infra: #2c6c80;
@@ -105,6 +106,7 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .tip-row { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .tip-row span:last-child { margin-left: auto; font-weight: 550; }
 .tip-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
+.tip-dot.c-workout { background: var(--workout); } .tip-dot.c-music { background: var(--music); }
 .tip-dot.c-code { background: var(--code); } .tip-dot.c-email { background: var(--email); }
 .tip-dot.c-chat { background: var(--chat); } .tip-dot.c-convo { background: var(--convo); }
 .tip-dot.c-note { background: var(--note); } .tip-dot.c-photos { background: var(--photos); }
@@ -1201,3 +1203,16 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   .career-courses th, .career-courses td { padding: 7px 12px; }
   .career-courses td { width: 58px; }
 }
+
+/* Activities (Strava) */
+.activity-pair .activity-intake { border-left: 3px solid var(--accent); }
+.activity-pair .activity-burn { border-left: 3px solid var(--workout); }
+.activity-net { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+.activity-net strong { color: var(--text); }
+.activity-summary { font-variant-numeric: tabular-nums; }
+.activity-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.activity-list li { padding: 9px 2px; border-top: 1px solid var(--line); }
+.activity-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.activity-head span { color: var(--muted); font-size: 12.5px; }
+.activity-values { font-size: 13px; font-variant-numeric: tabular-nums; }
+.activity-list small { display: block; }

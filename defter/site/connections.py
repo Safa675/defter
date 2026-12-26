@@ -7,7 +7,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from defter.site import macros, mail_view
+from defter.site import macros, mail_view, source_cards
 
 PROVIDER_LABEL = {
     "gmail": "Gmail / Workspace",
@@ -591,6 +591,8 @@ def overview(
             "items": [
                 _mail_item(conn, eff_life),
                 _whatsapp_item(conn, eff_life),
+                source_cards.linkedin(conn, eff_life),
+                source_cards.instagram(conn, eff_life),
                 _calendar_item(conn, eff_life),
                 _contacts_item(conn, eff_life),
             ],
@@ -611,6 +613,8 @@ def overview(
             "title": "Yaşam, Sağlık & Medya",
             "items": [
                 _macros_item(eff_vault),
+                source_cards.strava(conn, eff_life),
+                source_cards.youtube_music(conn, eff_life),
                 _photos_item(conn, tables, eff_life),
             ],
         },

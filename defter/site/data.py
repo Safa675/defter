@@ -28,7 +28,8 @@ PHOTO_KINDS = ("photo", "video")
 # Defter'in kayıtları (brain_* + commit): kürate notlar "note", sohbet arşivi "convo", git commit'leri "code" şeridine düşer.
 DENSITY_KINDS = {"photo": "photo", "video": "photo", "whatsapp": "whatsapp", "calendar": "calendar",
                  "note": "note", "email": "email", "commit": "code", "brain_note": "note",
-                 "brain_conversation": "convo", "brain_session": "convo"}
+                 "brain_conversation": "convo", "brain_session": "convo", "workout": "workout", "play": "music",
+                 "linkedin": "whatsapp", "instagram": "whatsapp"}
 EVENT_BODY_LIMIT = 12000  # panelde gösterilen en çok karakter; sohbetler yüzlerce KB olabilir
 # kişinin o dönemdeki ağırlığı: bir ortak etkinlik ≈ 15 mesaj
 WEIGHT = {"whatsapp": 1, "email": 2, "photo": 4, "video": 4, "note": 3, "calendar": 15}
@@ -404,7 +405,7 @@ class Store:
             if st.tzinfo is None:
                 st = st.replace(tzinfo=dt.timezone.utc)
             t0 = int(st.timestamp() * 1000)
-            if lane in ("calendar", "note", "convo"):
+            if lane in ("calendar", "note", "convo", "workout"):
                 t1 = t0 + slot_ms
                 if r["end_utc"]:
                     try:
@@ -835,7 +836,7 @@ class Store:
         m = self.model()
         with closing(self.conn()) as c:
             r = c.execute("SELECT id, title, body, start_utc, end_utc, local_date, time_quality, kind, payload FROM event "
-                          "WHERE id = ? AND kind IN ('calendar','note','brain_note','brain_conversation','brain_session','milestone','era')",
+                          "WHERE id = ? AND kind IN ('calendar','note','brain_note','brain_conversation','brain_session','milestone','era','workout')",
                           (eid,)).fetchone()
             if not r:
                 return None
