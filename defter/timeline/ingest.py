@@ -77,6 +77,21 @@ def drop_other_snapshots(conn: sqlite3.Connection, kind: str, source_id: int) ->
                         (kind, source_id)).rowcount
 
 
+def drop_same_path(conn: sqlite3.Connection, kind: str, source_id: int, raw_path: Path) -> int:
+    """Forget the same file or folder imported earlier under another spelling of its path.
+
+    `raw_path` is stored relative to the data folder, so another CFV_DATA (or none) spells it differently and would
+    leave a second copy of every record. drop_other_snapshots() can't help kinds with several sources, such as one per
+    mail account.
+    """
+    here = raw_path.resolve()
+    same = [(sid,) for sid, raw in conn.execute("SELECT id, raw_path FROM source WHERE kind=? AND id<>?", (kind, source_id))
+            if (Path(raw).resolve() == here if Path(raw).is_absolute() else here.as_posix().endswith(f"/{raw}"))]
+    conn.executemany("DELETE FROM event WHERE source_id=?", same)
+    conn.executemany("DELETE FROM source WHERE id=?", same)
+    return len(same)
+
+
 class Batch:
     """Bir kaynağın tek import oturumu."""
 
@@ -95,6 +110,7 @@ class Batch:
         self.source_id = conn.execute(
             "SELECT id FROM source WHERE kind=? AND raw_path=?", (kind, rel)).fetchone()[0]
         conn.execute("DELETE FROM event WHERE source_id=?", (self.source_id,))
+        drop_same_path(conn, kind, self.source_id, raw_path)
         self._person_cache: dict[tuple[str, str], int] = {}
         self.count = 0
 
