@@ -304,7 +304,7 @@ PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static
              "/api/conversations",
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
              "/api/macros", "/static/blood-pressure.js", "/api/bp", "/static/progress.js", "/api/progress",
-             "/api/progress/photo?name=a.jpg", "/api/mail", "/api/mail/1", "/api/connections",
+             "/static/career.js", "/api/career", "/api/progress/photo?name=a.jpg", "/api/mail", "/api/mail/1", "/api/connections",
              "/api/event/1", "/olmayan"]
 
 

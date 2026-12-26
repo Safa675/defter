@@ -14,6 +14,7 @@ The launcher sets the frontend module path automatically. By default it reads
 `data/private/processed/cfv.sqlite` and stores password hashes/session state in
 `~/brain/state/cfv-site`. Override `CFV_DATA`, `CFV_DB` or `CFV_SITE_STATE` when
 using another store. No password is accepted as a command-line argument.
+The site opens on the timeline (**Zaman çizgisi**).
 Open **Arama** to search WhatsApp messages, AI conversations, notes, and email by
 keyword and date. Select a result to see the original indexed record, with the
 matching passage highlighted and its source shown. The frontend reads from the
@@ -24,6 +25,15 @@ Google Keep notes. To refresh Keep from a Takeout export, run
 `uv run python -m defter life-unpack <takeout.zip>` and then your local
 `defter refresh --life` command with the same life folder and database. The
 import keeps text, checklists, labels, and pinned or archived status.
+
+Open **Kariyer** at `http://localhost:3050/#career` for the career path, job
+applications and education. It reads `applications.csv`, `courses.csv` and
+`career.json` from `notes/personal/career/` in the vault selected by `BRAIN_REPO`
+whenever the tab opens. Mail in the database moves an application forward
+(received, in process, rejected) but never back, and an application with no news
+for 45 days counts as unanswered. Confirmation mails from the last 60 days that
+match no row are listed separately, so a forgotten application still shows up. The
+synthetic demo serves an empty ledger.
 
 Open **Fitness** at `http://localhost:3050/#fitness` to compare today’s intake with
 your targets. Select a date in the month calendar for meal details, and scroll

@@ -1,0 +1,130 @@
+import json
+import re
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from defter.site import career
+
+TODAY = date(2027, 1, 20)
+STATIC = Path(career.__file__).parent / "static"
+HEADER = "date,company,role,type,status,channel,mail,note\n"
+
+
+def vault(tmp_path, applications="", courses="", info=None):
+    folder = tmp_path / career.FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "applications.csv").write_text(HEADER + applications, encoding="utf-8")
+    if courses:
+        (folder / "courses.csv").write_text("term,code,name_en,name_tr,ects,grade\n" + courses, encoding="utf-8")
+    (folder / "career.json").write_text(json.dumps(info or {}), encoding="utf-8")
+    return tmp_path
+
+
+def mailbox(*mails):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript("""CREATE TABLE source (id INTEGER PRIMARY KEY, kind TEXT, raw_path TEXT);
+        CREATE TABLE event (id INTEGER PRIMARY KEY, source_id INTEGER, external_id TEXT, kind TEXT, start_utc TEXT,
+                            local_date TEXT, title TEXT, body TEXT, payload TEXT);
+        INSERT INTO source VALUES (1, 'gmail', 'mail');""")
+    for i, (day, sender, title, body, *direction) in enumerate(mails, 1):
+        conn.execute("INSERT INTO event VALUES (?,1,?,'email',?,?,?,?,?)", (
+            i, f"m{i}", f"{day}T10:00:00Z", day, title, body,
+            json.dumps({"from": sender, "to": "me@example.com", "direction": direction[0] if direction else "in"})))
+    return conn
+
+
+def load(root, *mails, today=TODAY):
+    return career.finish(career.attach_mail(career.read(root), mailbox(*mails), today), today)
+
+
+def test_missing_ledger_is_empty_and_bad_rows_fail(tmp_path):
+    data = career.read(tmp_path)
+    assert data["applications"] == [] and data["education"] is None and data["path"] == []
+    for bad in ("2027-13-01,Acme,Intern,job,applied,,acme,\n", "2027-01-01,Acme,Intern,job,maybe,,acme,\n",
+                "2027-01-01,,Intern,job,applied,,acme,\n"):
+        with pytest.raises(ValueError):
+            career.read(vault(tmp_path, bad))
+    with pytest.raises(ValueError):
+        career.read(vault(tmp_path, info={"path": [{"start": "May 2026"}]}))
+
+
+def test_mail_moves_a_lagging_status_forward_only(tmp_path):
+    root = vault(tmp_path, "2027-01-02,Acme,Intern,internship,draft,,acme,\n"
+                           "2027-01-02,Beta,Intern,internship,applied,,beta,\n"
+                           "2027-01-02,Gamma,Intern,internship,applied,,gamma,\n"
+                           "2027-01-02,Delta,Intern,internship,offer,,delta,\n")
+    data = load(root,
+                ("2027-01-03", "Acme <jobs@acme.test>", "Thanks for applying to Acme", ""),
+                ("2027-01-04", "Beta <jobs@beta.test>", "Application update", "We regret to inform you"),
+                ("2027-01-05", "Gamma <jobs@gamma.test>", "Video Mülakat Aşaması", ""),
+                ("2027-01-06", "Delta <jobs@delta.test>", "Thank you for your application", ""),
+                ("2027-01-07", "me <me@example.com>", "Re: gamma", "Unfortunately I am late", "out"))
+    got = {a["company"]: (a["status"], a["from_mail"]) for a in data["applications"]}
+    assert got == {"Acme": ("applied", True), "Beta": ("rejected", True),
+                   "Gamma": ("in_process", True), "Delta": ("offer", False)}
+    gamma = next(a for a in data["applications"] if a["company"] == "Gamma")
+    assert [m["date"] for m in gamma["mails"]] == ["2027-01-05", "2027-01-07"] and gamma["days"] == 13
+    assert re.fullmatch(r"#records/3/[a-f0-9]{24}", gamma["mails"][0]["href"])
+
+
+def test_second_application_does_not_inherit_the_first_rejection(tmp_path):
+    root = vault(tmp_path, "2026-01-02,Acme,Intern,internship,applied,,acme,\n"
+                           "2027-01-10,Acme,Analyst,job,applied,,acme,\n")
+    rejection = ("2026-02-01", "Acme <jobs@acme.test>", "Update", "you were not selected")
+    new, old = load(root, rejection, rejection)["applications"]
+    assert (new["status"], new["mails"]) == ("applied", [])
+    assert old["status"] == "rejected" and len(old["mails"]) == 1  # the same mail in two mailboxes counts once
+
+
+def test_silence_unlisted_confirmations_and_past_deadlines(tmp_path):
+    root = vault(tmp_path, "2026-11-01,Acme,Intern,internship,applied,,acme,\n"
+                           "2027-01-02,Beta,Intern,internship,applied,,beta,\n",
+                 info={"mail_ignore": ["contest"], "upcoming": [
+                     {"title_en": "Undated"}, {"title_en": "Past", "date": "2027-01-19"},
+                     {"title_en": "Next", "date": "2027-01-20"}]})
+    data = load(root,
+                ("2027-01-12", "Omega <jobs@omega.test>", "Thanks for applying to Omega", ""),
+                ("2027-01-12", "Contest <hi@contest.test>", "Your application was received", ""),
+                ("2027-01-12", "Omega <jobs@omega.test>", "Verify your account", "Thanks for applying"),
+                ("2026-10-01", "Old <jobs@old.test>", "Thanks for applying to Old", ""))
+    assert {a["company"]: a["status"] for a in data["applications"]} == {"Acme": "no_reply", "Beta": "applied"}
+    assert [m["title"] for m in data["unlisted"]] == ["Thanks for applying to Omega"]
+    assert [u["title_en"] for u in data["upcoming"]] == ["Next", "Undated"]
+    assert data["mail"] is True and load(root)["mail"] is False
+
+
+def test_failed_courses_earn_no_credit(tmp_path):
+    courses = ("2026-fall,A 1,One,Bir,6,AA\n2026-fall,A 2,Two,İki,4,FF\n2026-fall,A 3,Three,Üç,5,FF\n"
+               "2026-transfer,T 1,Four,Dört,6,DD(NI)\n2027-spring,A 3,Three,Üç,5,\n")
+    ed = career.read(vault(tmp_path, courses=courses, info={"education": {"ects_required": 240}}))["education"]
+    assert (ed["passed"], ed["failed"], ed["in_progress"]) == (12, 9, 5)
+    assert [c["code"] for c in ed["retakes"]] == ["A 2"]  # A 3 is already being retaken
+    fall = ed["terms"][0]
+    assert (fall["ects"], fall["earned"], fall["gpa"]) == (15, 6, 1.6)
+
+
+def test_timeline_is_home_and_career_has_both_languages():
+    html, app = ((STATIC / n).read_text(encoding="utf-8") for n in ("index.html", "app.js"))
+    assert "hash.slice(1) : 'tl')" in app
+    assert re.search(r'<section id="tl" class="view">', html)
+    assert re.search(r'<section id="records"[^>]* hidden>', html)
+    assert re.findall(r'data-tab="(\w+)"', html)[0] == "tl"
+    i18n = (STATIC / "i18n.js").read_text(encoding="utf-8")
+    source = (STATIC / "career.js").read_text(encoding="utf-8") + html
+    for key in set(re.findall(r"['\"](career\.[a-z_.]+[a-z_])['\"]", source)):
+        assert i18n.count(f"'{key}':") == 2, key
+
+
+def test_real_vault_career_smoke():
+    real = Path.home() / "brain/repo"
+    if not (real / career.FOLDER / "career.json").exists():
+        pytest.skip("private vault not present")
+    ed = career.read(real)["education"]
+    for term in ed["terms"]:  # typed-in courses must reproduce the official term average
+        graded = [(c["ects"], career.POINTS[c["grade"]]) for c in term["courses"] if c["grade"] in career.POINTS]
+        if graded and term["cumulative"] is not None:
+            assert round(sum(e * p for e, p in graded) / sum(e for e, _ in graded), 2) == term["gpa"], term["id"]

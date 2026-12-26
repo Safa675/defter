@@ -1225,14 +1225,16 @@ $('#mx').addEventListener('click', async e => {
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
   tl: 'Timeline', records: 'Search', notes: 'Brain', mail: 'Mail',
-  fitness: 'Fitness', health: 'Health', connections: 'Connections', mx: 'Matches',
+  career: 'Career', fitness: 'Fitness', health: 'Health', connections: 'Connections', mx: 'Matches',
 };
 const tabTitle = tab => window.I18N ? I18N.t('nav.' + tab) : (TAB_TITLES[tab] || 'Defter');
 const FITNESS_SUBTABS = ['nutrition', 'body', 'protocol'];
 const FITNESS_SUBTAB_KEY = 'defter.fitnessSubtab';
 const HEALTH_SUBTABS = ['conditions', 'bloodwork', 'bp', 'imaging'];
 const HEALTH_SUBTAB_KEY = 'defter.healthSubtab';
-let activeTab = 'records';
+const CAREER_SUBTABS = ['path', 'applications', 'education'];
+let activeTab = 'tl';
+let activeCareerSubtab = 'path';
 let activeFitnessSubtab = (() => {
   try {
     const saved = localStorage.getItem(FITNESS_SUBTAB_KEY);
@@ -1247,9 +1249,10 @@ let activeHealthSubtab = (() => {
   } catch {}
   return 'conditions';
 })();
-const HASH_TABS = new Set(['#records', '#notes', '#mail', '#fitness', '#health', '#connections', '#mx']);
+const HASH_TABS = new Set(['#records', '#notes', '#mail', '#career', '#fitness', '#health', '#connections', '#mx']);
 const FITNESS_HASH = /^#fitness\/(nutrition|body|protocol)$/;
 const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
+const CAREER_HASH = /^#career\/(path|applications|education)$/;
 const LEGACY_HEALTH_HASH = /^#fitness\/(health|bp)$/;
 const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
@@ -1258,9 +1261,10 @@ const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 function tabFromHash(hash) {
   if (hash === '#macros' || hash === '#health/protocol' || FITNESS_HASH.test(hash)) return 'fitness';
   if (hash === '#bp' || HEALTH_HASH.test(hash) || LEGACY_HEALTH_HASH.test(hash)) return 'health';
+  if (CAREER_HASH.test(hash)) return 'career';
   if (BRAIN_HASH.test(hash)) return 'notes';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
-  return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'records');
+  return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'tl');
 }
 
 function setFitnessSubtab(subtab, { updateHash = true } = {}) {
@@ -1310,6 +1314,24 @@ function setHealthSubtab(subtab, { updateHash = true } = {}) {
   }
 }
 
+function setCareerSubtab(subtab) {
+  activeCareerSubtab = CAREER_SUBTABS.includes(subtab) ? subtab : 'path';
+  for (const btn of document.querySelectorAll('[data-career-subtab]')) {
+    const on = btn.dataset.careerSubtab === activeCareerSubtab;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+  }
+  for (const panel of document.querySelectorAll('[data-career-panel]')) {
+    panel.hidden = panel.dataset.careerPanel !== activeCareerSubtab;
+  }
+  const nextHash = activeCareerSubtab === 'path' ? '#career' : `#career/${activeCareerSubtab}`;
+  if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
+  $('#career').scrollTop = 0;
+}
+
+for (const btn of document.querySelectorAll('[data-career-subtab]')) {
+  btn.addEventListener('click', () => setCareerSubtab(btn.dataset.careerSubtab));
+}
 for (const btn of document.querySelectorAll('[data-fitness-subtab]')) {
   btn.addEventListener('click', () => setFitnessSubtab(btn.dataset.fitnessSubtab));
 }
@@ -1344,6 +1366,7 @@ function setTab(tab) {
   $('#records').hidden = tab !== 'records';
   $('#notes').hidden = tab !== 'notes';
   $('#mail').hidden = tab !== 'mail';
+  $('#career').hidden = tab !== 'career';
   $('#fitness').hidden = tab !== 'fitness';
   $('#health').hidden = tab !== 'health';
   $('#connections').hidden = tab !== 'connections';
@@ -1360,6 +1383,9 @@ function setTab(tab) {
   } else if (tab === 'mail') {
     history.replaceState(null, '', '#mail');
     loadMail();
+  } else if (tab === 'career') {
+    setCareerSubtab(location.hash.match(CAREER_HASH)?.[1] || (location.hash === '#career' ? 'path' : activeCareerSubtab));
+    loadCareer();
   } else if (tab === 'fitness') {
     const m = location.hash.match(FITNESS_HASH);
     const subtab = location.hash === '#macros'
