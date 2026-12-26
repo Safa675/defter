@@ -51,7 +51,9 @@ class World:
                 batch.person(key[1], self.names[key], key[0])
             for n, (kind, who, ago, out, text, body) in list(enumerate(self.rows))[::order]:
                 start = dt.datetime.combine(TODAY - dt.timedelta(days=ago), dt.time(9, n % 60), dt.timezone.utc)
-                if kind == "whatsapp":
+                if kind in ("linkedin", "instagram"):
+                    payload = {"chat_jid": f"{kind}:{who[1]}", "chat_type": "group" if text else "dm", "from_me": out}
+                elif kind == "whatsapp":
                     payload = {"chat_jid": f"{text}@g.us" if text else who[1], "chat_type": "group" if text else "dm",
                                "from_me": out}
                 elif kind == "email":
@@ -98,6 +100,18 @@ def test_the_list_holds_recent_two_way_contacts_only(world):
     assert list(found)[-1] == "Cansel Demirok"  # the freshest contact comes first
     last = found["Ada N."]["last"]
     assert (last["channel"], last["direction"], last["day"]) == ("whatsapp", "in", "2026-12-18")
+
+
+@pytest.mark.parametrize("channel", ["linkedin", "instagram"])
+def test_a_direct_chat_on_another_network_counts_as_contact(world, channel):
+    friend, crowd = (channel, f"{channel}:mert-kaya"), (channel, f"{channel}:ece-duran")
+    world.names |= {friend: "Mert Kayalar", crowd: "Ece Duranlar"}
+    world.rows += [(channel, friend, 5, False, None, "hi"), (channel, friend, 1, True, None, "hello"),
+                   (channel, crowd, 1, False, "team", "hi"), (channel, crowd, 1, True, "team", "hello")]
+    found = listed(world.build())
+    assert "Ece Duranlar" not in found  # only shares a group
+    last = found["Mert Kayalar"]["last"]
+    assert (last["channel"], last["direction"], last["day"]) == (channel, "out", "2026-12-19")
 
 
 def test_companies_and_lists_are_left_out_even_when_you_answered_them(world):

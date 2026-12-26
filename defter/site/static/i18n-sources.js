@@ -29,6 +29,8 @@ I18N.extend({
     'act.type.Run': 'Run', 'act.type.Ride': 'Ride', 'act.type.Walk': 'Walk', 'act.type.Hike': 'Hike',
     'act.type.Swim': 'Swim', 'act.type.Workout': 'Workout', 'act.type.Weight Training': 'Weight training',
 
+    'src.linkedin': 'LinkedIn',
+    'src.instagram': 'Instagram',
     'records.kind.linkedin': 'LinkedIn',
     'records.kind.linkedin_connection': 'LinkedIn connection',
     'records.kind.instagram': 'Instagram',
@@ -71,6 +73,8 @@ I18N.extend({
     'act.type.Run': 'Koşu', 'act.type.Ride': 'Bisiklet', 'act.type.Walk': 'Yürüyüş', 'act.type.Hike': 'Doğa yürüyüşü',
     'act.type.Swim': 'Yüzme', 'act.type.Workout': 'Antrenman', 'act.type.Weight Training': 'Ağırlık',
 
+    'src.linkedin': 'LinkedIn',
+    'src.instagram': 'Instagram',
     'records.kind.linkedin': 'LinkedIn',
     'records.kind.linkedin_connection': 'LinkedIn bağlantısı',
     'records.kind.instagram': 'Instagram',

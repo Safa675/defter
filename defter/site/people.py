@@ -73,7 +73,7 @@ class Contact:
 
 
 def contacts(conn: sqlite3.Connection, model) -> dict[str, Contact]:
-    """Direct WhatsApp messages and e-mails per person, in and out."""
+    """Direct WhatsApp, LinkedIn and Instagram messages and e-mails per person, in and out."""
     out: dict[str, Contact] = defaultdict(Contact)
     chat_owner: dict[str, str] = {}
     mine: list[tuple] = []
@@ -98,6 +98,14 @@ def contacts(conn: sqlite3.Connection, model) -> dict[str, Contact]:
         cid = model.canon_of_person.get(pid)
         if cid is not None:
             out[cid].add(day, start, eid, "email", direction == "out")
+    # These two importers link the other person to your own messages as well, so no chat owner has to be looked up.
+    for eid, start, day, channel, from_me, pid in conn.execute(
+            "SELECT e.id, e.start_utc, e.local_date, e.kind, json_extract(e.payload, '$.from_me'), ep.person_id "
+            "FROM event e JOIN event_person ep ON ep.event_id = e.id "
+            "WHERE e.kind IN ('linkedin', 'instagram') AND json_extract(e.payload, '$.chat_type') = 'dm'"):
+        cid = model.canon_of_person.get(pid)
+        if cid is not None:
+            out[cid].add(day, start, eid, channel, bool(from_me))
     return out
 
 
