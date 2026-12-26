@@ -15,6 +15,15 @@ The launcher sets the frontend module path automatically. By default it reads
 `~/brain/state/cfv-site`. Override `CFV_DATA`, `CFV_DB` or `CFV_SITE_STATE` when
 using another store. No password is accepted as a command-line argument.
 The site opens on the timeline (**Zaman çizgisi**).
+Drag the bar at the bottom to move through the whole history. Hatched parts of a
+lane lie before that source's first record, so nothing was imported for them.
+Zoomed in to about four days or less, hover or click a block to see what followed
+within 90 minutes. Weekly calendar entries that run for 4 to 18 weeks appear as
+dashed, suggested semester bands. Calendar entries marked free, or from a
+calendar you can only read, stay visible but do not count as busy time. An .ics
+file does not say which calendars are read-only: list them in `calendars.json`
+beside the .ics files, for example `{"Team fixtures": "reader"}`, or save
+Google's `calendarList` response there.
 Open **Arama** to search WhatsApp messages, AI conversations, notes, and email by
 keyword and date. Select a result to see the original indexed record, with the
 matching passage highlighted and its source shown. The frontend reads from the

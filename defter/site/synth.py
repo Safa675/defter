@@ -232,6 +232,21 @@ def generate(out: Path, scale: float = 1.0, seed: int = 7) -> dict:
                     ep_rows.append((eid, next(iter(h["ids"].values())), "mentioned", 1.0))
         day += dt.timedelta(days=1)
 
+    # --- two terms of weekly courses (suggested semester bands), a free entry and a read-only calendar
+    for term, courses in (("2025-09-22", [("Ders: Optik", 0, 10), ("Ders: Optik", 2, 10), ("Ders: Tarih", 3, 14)]),
+                          ("2026-02-16", [("Ders: Fizik", 1, 9), ("Ders: Yazılım", 4, 13)])):
+        for title, weekday, h0 in courses:
+            for week in range(14):
+                day = dt.date.fromisoformat(term) + dt.timedelta(days=weekday + 7 * week)
+                event("calendar", "calendar-google", f"course-{title}-{day}", _local_dt(day, h0),
+                      end=_local_dt(day, h0 + 2), title=title,
+                      payload={"calendar": "okul", "transparency": "opaque", "access_role": "owner"})
+    day = dt.date(2025, 10, 6)
+    event("calendar", "calendar-google", "fair", _local_dt(day, 11), end=_local_dt(day, 13), title="Kitap fuarı",
+          payload={"calendar": "kişisel", "transparency": "transparent", "access_role": "owner"})
+    event("calendar", "calendar-google", "match", _local_dt(day, 23), end=_local_dt(day, 23.75), title="Lig maçı",
+          payload={"calendar": "fikstür", "transparency": "opaque", "access_role": "reader"})
+
     with conn:
         conn.executemany(
             "INSERT INTO event (id, source_id, external_id, kind, start_utc, end_utc, tz_offset_min, "

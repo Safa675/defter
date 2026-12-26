@@ -33,17 +33,17 @@ const CAT_LABEL = { win: 'Başarı', work: 'İş / Proje', personal: 'Kişisel',
 const CAT_COLOR = { win: 'catWin', work: 'catWork', personal: 'catPersonal', health: 'catHealth', infra: 'catInfra' };
 const SRC = { contacts: 'Rehber', phone: 'Telefon', whatsapp: 'WhatsApp', 'iphone-photos': 'Fotoğraflar', email: 'E-posta' };
 const KIND_TOT = { whatsapp: 'mesaj', photo: 'foto', video: 'video', calendar: 'etkinlik', note: 'not', convo: 'sohbet', email: 'e-posta', commit: 'commit' };
-const LANES = [
-  { key: 'code',     label: 'Kod',     unit: 'commit',   color: 'code' },
-  { key: 'email',    label: 'E-posta', unit: 'e-posta',  color: 'email' },
-  { key: 'whatsapp', label: 'Mesaj',   unit: 'mesaj',    color: 'chat' },
-  { key: 'convo',    label: 'Sohbet',  unit: 'sohbet',   color: 'convo' },
-  { key: 'note',     label: 'Not',     unit: 'not',      color: 'note' },
-  { key: 'photo',    label: 'Foto',    unit: 'foto',     color: 'photos' },
-  { key: 'calendar', label: 'Takvim',  unit: 'etkinlik', color: 'calendar' },
+const LANES = [  // names and units: tl.lane.* and tl.unit.* in i18n.js
+  { key: 'code', color: 'code' },
+  { key: 'email', color: 'email' },
+  { key: 'whatsapp', color: 'chat' },
+  { key: 'convo', color: 'convo' },
+  { key: 'note', color: 'note' },
+  { key: 'photo', color: 'photos' },
+  { key: 'calendar', color: 'calendar' },
 ];
 const PIN_COLORS = ['pin1', 'pin2', 'pin3'];
-const HOUR_SPAN_DAYS = 3.2;
+const HOUR_SPAN_DAYS = 4.5;  // /api/hours serves at most 5 days, 0.25 of a day is loaded on each side
 const totalsText = t => Object.entries(t || {}).filter(([, n]) => n).sort((a, b) => b[1] - a[1])
   .map(([k, n]) => `${fmtN(n)} ${KIND_TOT[k] || k}`).join(' · ');
 
@@ -52,7 +52,7 @@ const S = {
   meta: null, t0: 0, t1: 1, W: 0, H: 0, dpr: 1,
   nodes: new Map(), links: [], density: { step: 'day', buckets: [] }, hours: null,
   eras: [], milestones: [], eraHits: [], msHits: [], hoverEra: null, hoverMs: null,
-  pinned: [], cursor: null, hourHits: [],
+  pinned: [], cursor: null, hourHits: [], hourHover: null, chainLock: null, scrubbing: false,
   hidden: new Set(), hover: null, selected: null, seq: 0, colors: {}, thumbs: new Map(),
 };
 const cv = $('#cv'), ctx = cv.getContext('2d');
@@ -126,16 +126,24 @@ function setView(t0, t1, keepNodes = true) {
       d.x = (t - n0) / (n1 - n0) * S.W;
     }
   }
-  S.t0 = n0; S.t1 = n1;
-  try { history.replaceState(null, '', `#${toD(n0)}..${toD(n1)}`); } catch (e) { /* yok say */ }
+  S.t0 = n0; S.t1 = n1; S.hourHover = null;
+  clearTimeout(hashTimer);  // browsers throttle replaceState: write the address once the view rests
+  hashTimer = setTimeout(() => {
+    if (!$('#tl').hidden) history.replaceState(null, '', `#${toD(S.t0)}..${toD(S.t1)}`);
+  }, 200);
   const spanDays = (n1 - n0) / DAY;
-  $('#span').textContent = `${fmtD(toD(n0))} – ${fmtD(toD(n1))}${spanDays <= HOUR_SPAN_DAYS ? ' · saat düzeyi' : ''}`;
+  $('#span').textContent = `${fmtD(toD(n0))} – ${fmtD(toD(n1))}${spanDays <= HOUR_SPAN_DAYS ? ' · ' + I18N.t('tl.hour_level') : ''}`;
   scheduleFetch();
   draw();
 }
 
-let fetchTimer = 0;
-function scheduleFetch() { clearTimeout(fetchTimer); fetchTimer = setTimeout(fetchWindow, 160); }
+let fetchTimer = 0, hashTimer = 0, fetching = 0;
+function scheduleFetch() {
+  clearTimeout(fetchTimer);
+  fetchTimer = setTimeout(fetchWindow, 160);
+  // While the overview bar is dragged, keep one request in flight so the years passing by are not empty.
+  if (S.scrubbing && !fetching) fetchWindow();
+}
 
 async function fetchWindow() {
   const span = S.t1 - S.t0, spanDays = span / DAY, seq = ++S.seq;
@@ -156,7 +164,8 @@ async function fetchWindow() {
   for (const pid of pinIds) {
     reqs.push(api(`/api/person-strip?id=${pid}&from=${dens0}&to=${dens1}`).catch(() => null));
   }
-  const [w, dens, hrs, ...pinRes] = await Promise.all(reqs);
+  fetching++;
+  const [w, dens, hrs, ...pinRes] = await Promise.all(reqs).finally(() => { fetching--; });
   if (seq !== S.seq) return;  // daha yeni istek var
   S.density = dens;
   S.hours = wantHours ? hrs : null;
@@ -221,9 +230,9 @@ function draw() {
 
 function ticks() {
   const span = (S.t1 - S.t0) / DAY, out = [];
-  const d0 = new Date(S.t0), d1 = new Date(S.t1);
+  const d0 = new Date(S.t0), d1 = new Date(S.t1), MONTHS = I18N.months();
   if (span <= HOUR_SPAN_DAYS) {
-    const stepH = span <= 1.2 ? 3 : 6;
+    const stepH = span <= 1.2 ? 3 : S.W / span < 160 ? 12 : 6;
     const start = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), 0, 0, 0, 0);
     for (let t = start.getTime(); t <= S.t1 + stepH * 3600e3; t += stepH * 3600e3) {
       const x = new Date(t);
@@ -286,6 +295,10 @@ function drawLanePill(label, y, laneH, col) {
   ctx.fillText(label, 18, y + laneH / 2 + 0.5);
 }
 
+function eraTitle(era) {
+  return era.source === 'calendar' && era.titles.length > 1 ? I18N.t('tl.term.' + era.term, { year: era.year }) : era.title;
+}
+
 function catCol(cat) {
   return S.colors[CAT_COLOR[cat] || 'catWork'] || S.colors.accent;
 }
@@ -298,7 +311,7 @@ function drawErasAndMilestones(sm) {
   // ZONE 1: Dönem bantları (yatay bölümler, üstte)
   let eraBottom = S.pinned.length ? 68 : 40;
   if (!S.hidden.has('era') && S.eras.length) {
-    const eraH = 19, eraGap = 5, rowEnds = [];
+    const eraH = 19, eraGap = 5, rows = [];
     const maxEraRows = Math.max(1, Math.min(4, Math.floor((sm.topY - eraBottom - 80) / (eraH + eraGap))));
     for (const era of S.eras) {
       const raw0 = xOf(toT(era.start) - DAY / 2);
@@ -307,23 +320,23 @@ function drawErasAndMilestones(sm) {
       const x0 = Math.max(10, raw0), x1 = Math.min(W - 10, Math.max(raw0 + 28, raw1));
       const bw = x1 - x0;
       if (bw < 12) continue;
-      let row = rowEnds.findIndex(endX => endX + 8 <= x0);
+      let row = rows.findIndex(taken => !taken.some(([a, b]) => x0 < b + 8 && x1 + 8 > a));
       if (row === -1) {
-        if (rowEnds.length >= maxEraRows) continue;
-        row = rowEnds.length;
-        rowEnds.push(x1);
-      } else {
-        rowEnds[row] = x1;
+        if (rows.length >= maxEraRows) continue;
+        row = rows.push([]) - 1;
       }
+      rows[row].push([x0, x1]);
       const y = eraBottom + row * (eraH + eraGap);
       const col = catCol(era.category);
       const isHover = S.hoverEra === era;
-      ctx.fillStyle = hexA(col, isHover ? 0.28 : 0.14);
+      ctx.fillStyle = hexA(col, (isHover ? 0.28 : 0.14) * (era.suggested ? 0.5 : 1));
       roundRect(x0, y, bw, eraH, 5);
       ctx.fill();
       ctx.strokeStyle = hexA(col, isHover ? 0.9 : 0.45);
       ctx.lineWidth = 1;
+      if (era.suggested) ctx.setLineDash([4, 3]);
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.fillStyle = col;
       roundRect(x0, y, 3, eraH, 2);
       ctx.fill();
@@ -333,12 +346,12 @@ function drawErasAndMilestones(sm) {
         ctx.font = '600 11px system-ui, sans-serif';
         ctx.fillStyle = C.text;
         ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillText(era.title + (era.ongoing ? ' →' : ''), x0 + 8, y + eraH / 2 + 0.5);
+        ctx.fillText(eraTitle(era) + (era.ongoing ? ' →' : ''), x0 + 8, y + eraH / 2 + 0.5);
         ctx.restore();
       }
       S.eraHits.push({ x0, x1, y0: y, y1: y + eraH, era });
     }
-    if (rowEnds.length) eraBottom += rowEnds.length * (eraH + eraGap) + 8;
+    if (rows.length) eraBottom += rows.length * (eraH + eraGap) + 8;
   }
 
   // ZONE 2: Yaşam olayları & dönüm noktaları (tam tarih X'inde, çakışmasız kademeli satırlar)
@@ -426,8 +439,9 @@ function paint() {
     ctx.fillStyle = C.bg3;
     ctx.fillRect(0, y, W, sm.laneH);
   }
+  TimelineExtras.paintUncovered(sm);
+  const laneIdx = Object.fromEntries(sm.lanes.map((ln, idx) => [ln.key, idx]));
   if (hourMode) {
-    const laneIdx = Object.fromEntries(sm.lanes.map((ln, idx) => [ln.key, idx]));
     for (const blk of S.hours.blocks || []) {
       const idx = laneIdx[blk.lane];
       if (idx == null) continue;
@@ -436,9 +450,11 @@ function paint() {
       const y = sm.topY + idx * sm.pitch;
       const col = C[sm.lanes[idx].color];
       const alpha = Math.min(1, 0.35 + 0.65 * Math.log1p(blk.n) / Math.log1p(12));
-      ctx.fillStyle = hexA(col, alpha);
+      const idle = blk.avail && blk.avail !== 'busy';  // free or read-only calendar entry: outline only
+      ctx.fillStyle = hexA(col, idle ? 0.1 : alpha);
       roundRect(x0, y + 0.5, x1 - x0, sm.laneH - 1, 2);
       ctx.fill();
+      if (idle) { ctx.strokeStyle = hexA(col, 0.6); ctx.lineWidth = 1; ctx.stroke(); }
       S.hourHits.push({ x0, x1, y0: y, y1: y + sm.laneH, block: blk });
     }
     const now = Date.now();
@@ -469,7 +485,7 @@ function paint() {
     }
   }
   for (let i = 0; i < sm.lanes.length; i++) {
-    drawLanePill(sm.lanes[i].label, sm.topY + i * sm.pitch, sm.laneH, C[sm.lanes[i].color]);
+    drawLanePill(I18N.t('tl.lane.' + sm.lanes[i].key), sm.topY + i * sm.pitch, sm.laneH, C[sm.lanes[i].color]);
   }
 
   // eksen + işaretler
@@ -515,6 +531,8 @@ function paint() {
       drawLanePill(shortName, y, sm.laneH, col);
     }
   }
+
+  if (hourMode) TimelineExtras.paintChain(sm, laneIdx);
 
   // çapraz imleç (boş şerit üzerinde gezinirken)
   if (S.cursor && !S.hover && !drag) {
@@ -602,6 +620,7 @@ function paint() {
     ctx.strokeStyle = C.bg; ctx.lineWidth = 4; ctx.strokeText(label, d.x, y);
     ctx.fillStyle = lit(d) ? C.text : C.muted; ctx.fillText(label, d.x, y);
   }
+  TimelineExtras.syncOverview();
 }
 
 function roundRect(x, y, w, h, r) {
@@ -648,11 +667,14 @@ function hit(x, y) {
   return best;
 }
 
-function hitHour(x, y) {
+function hitHour(x, y, slop = 2) {  // nearest block in the lane; of two under the pointer, the shorter one
+  let best = null, score = Infinity;
   for (const h of S.hourHits) {
-    if (x >= h.x0 - 2 && x <= h.x1 + 2 && y >= h.y0 && y <= h.y1) return h.block;
+    if (y < h.y0 - 1 || y > h.y1 + 1) continue;
+    const off = Math.max(h.x0 - x, x - h.x1, 0), rank = off * 1e4 + h.x1 - h.x0;
+    if (off <= slop && rank < score) { best = h.block; score = rank; }
   }
-  return null;
+  return best;
 }
 
 function hitMilestone(x, y) {
@@ -684,7 +706,7 @@ cv.addEventListener('pointerdown', e => {
   const ms = hitMilestone(e.offsetX, e.offsetY);
   const era = ms ? null : hitEra(e.offsetX, e.offsetY);
   const n = (ms || era) ? null : hit(e.offsetX, e.offsetY);
-  const hb = (ms || era || n) ? null : hitHour(e.offsetX, e.offsetY);
+  const hb = (ms || era || n) ? null : hitHour(e.offsetX, e.offsetY, e.pointerType === 'touch' ? 10 : 2);
   drag = { node: n, ms, era, hourBlock: hb, x: e.offsetX, y: e.offsetY, t0: S.t0, t1: S.t1, moved: false };
   if (n) { n.fx = n.x; n.fy = n.y; sim.alphaTarget(0.25).restart(); }
   cv.classList.add('dragging');
@@ -704,6 +726,7 @@ cv.addEventListener('pointermove', e => {
     if (drag.node) { drag.node.fx = e.offsetX; drag.node.fy = e.offsetY; draw(); }
     else if (drag.moved) {
       const dt = dx / S.W * (drag.t1 - drag.t0);
+      tip.hidden = true;
       setView(drag.t0 - dt, drag.t1 - dt);
     }
     return;
@@ -714,8 +737,8 @@ cv.addEventListener('pointermove', e => {
   const hb = (ms || era || n) ? null : hitHour(e.offsetX, e.offsetY);
   S.cursor = { x: e.offsetX, y: e.offsetY };
   const changed = n !== S.hover || ms !== S.hoverMs || era !== S.hoverEra;
-  S.hover = n; S.hoverMs = ms; S.hoverEra = era;
-  cv.classList.toggle('hover', !!(ms || era || n || (hb && hb.eid)));
+  S.hover = n; S.hoverMs = ms; S.hoverEra = era; S.hourHover = hb;
+  cv.classList.toggle('hover', !!(ms || era || n || hb));
   if (ms) {
     showMilestoneTip(ms, e.offsetX, e.offsetY);
   } else if (era) {
@@ -738,14 +761,22 @@ const endPtr = e => {
     if (d.ms) openMilestone(d.ms);
     else if (d.era) openEra(d.era);
     else if (d.node) select(d.node);
-    else if (d.hourBlock && d.hourBlock.eid) openEvent(d.hourBlock.eid, d.hourBlock.lane);
-    else { S.selected = null; closePanel(); draw(); }
+    else if (d.hourBlock) {  // keep this block's arcs on screen; a second click lets them go
+      const locked = TimelineExtras.toggleLock(d.hourBlock);
+      if (e.pointerType === 'touch') {
+        S.hourHover = null;
+        if (locked) showCrosshairTip(d.x, d.y, d.hourBlock); else tip.hidden = true;
+      }
+      if (d.hourBlock.eid && locked) openEvent(d.hourBlock.eid, d.hourBlock.lane);
+      draw();
+    } else { S.selected = null; S.chainLock = null; tip.hidden = true; closePanel(); draw(); }
   }
 };
 cv.addEventListener('pointerup', endPtr);
 cv.addEventListener('pointercancel', endPtr);
-cv.addEventListener('pointerleave', () => {
-  if (!drag) { S.hover = null; S.hoverMs = null; S.hoverEra = null; S.cursor = null; showTip(null); draw(); }
+cv.addEventListener('pointerleave', e => {
+  if (e.pointerType === 'touch' && S.chainLock) return;  // a finger always leaves: keep what the tap opened
+  if (!drag) { S.hover = null; S.hoverMs = null; S.hoverEra = null; S.hourHover = null; S.cursor = null; showTip(null); draw(); }
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault();
@@ -775,7 +806,7 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'ArrowRight') setView(S.t0 + span * 0.15, S.t1 + span * 0.15);
   else if (e.key === '+' || e.key === '=') setView(S.t0 + span * 0.2, S.t1 - span * 0.2);
   else if (e.key === '-') setView(S.t0 - span * 0.25, S.t1 + span * 0.25);
-  else if (e.key === 'Escape') { closePanel(); $('#lightbox').hidden = true; }
+  else if (e.key === 'Escape') { closePanel(); $('#lightbox').hidden = true; S.chainLock = null; draw(); }
 });
 
 function zoomTo(d0, d1, padDays = 0) {
@@ -798,13 +829,15 @@ function showMilestoneTip(ms, x, y) {
   placeTip(x, y);
 }
 
+const eraKind = era => era.suggested ? I18N.t('tl.suggested') : CAT_LABEL[era.category] ? I18N.t('tl.cat.' + era.category) : I18N.t('type.era');
+const eraSpan = era => `${fmtD(era.start)} – ${era.ongoing && !era.suggested ? I18N.t('tl.ongoing') : fmtD(era.end)}`;
+
 function showEraTip(era, x, y) {
-  const cat = CAT_LABEL[era.category] || 'Dönem';
-  const span = `${fmtD(era.start)} – ${era.ongoing ? 'devam ediyor' : fmtD(era.end)}`;
-  tip.innerHTML = `<b>${esc(era.title)}</b>
-    <span class="muted">${esc(cat)} · ${esc(span)}</span>
-    ${era.summary ? `<div class="muted">${esc(era.summary.slice(0, 140))}</div>` : ''}
-    <small class="muted">çift tık: bu döneme in</small>`;
+  const summary = era.suggested ? era.titles.join(' · ') : era.summary || '';
+  tip.innerHTML = `<b>${esc(eraTitle(era))}</b>
+    <span class="muted">${esc(eraKind(era))} · ${esc(eraSpan(era))}</span>
+    ${summary ? `<div class="muted">${esc(summary.slice(0, 140))}</div>` : ''}
+    <small class="muted">${esc(I18N.t('tl.era_zoom_hint'))}</small>`;
   placeTip(x, y);
 }
 
@@ -821,11 +854,12 @@ function openMilestone(ms) {
 
 function openEra(era) {
   if (era.eid) return openEvent(era.eid, 'era');
-  openPanel(`<div class="kind">${esc(CAT_LABEL[era.category] || 'Dönem')}</div>
-    <h2>${esc(era.title)}</h2>
-    <div class="muted">${fmtD(era.start)} – ${era.ongoing ? 'devam ediyor' : fmtD(era.end)}</div>
-    ${era.summary ? `<h3>Özet</h3><div>${esc(era.summary)}</div>` : ''}
-    <div class="row"><button class="link" data-zoom="1">Bu döneme in</button></div>`);
+  openPanel(`<div class="kind">${esc(eraKind(era))}</div>
+    <h2>${esc(eraTitle(era))}</h2>
+    <div class="muted">${esc(eraSpan(era))}${era.meetings ? ' · ' + esc(I18N.t('tl.meetings', { n: era.meetings })) : ''}</div>
+    ${era.summary ? `<h3>${esc(I18N.t('tl.era_summary'))}</h3><div>${esc(era.summary)}</div>` : ''}
+    ${era.suggested ? `<h3>${esc(I18N.t('tl.era_courses'))}</h3>${era.titles.map(x => `<div class="row">${esc(x)}</div>`).join('')}` : ''}
+    <div class="row"><button class="link" data-zoom="1">${esc(I18N.t('tl.era_zoom'))}</button></div>`);
   $('.kind', pbody).style.color = catCol(era.category);
   pbody.querySelector('[data-zoom]')?.addEventListener('click', () => zoomTo(era.start, era.end, 7));
 }
@@ -834,7 +868,7 @@ function showTip(d, x, y) {
   if (!d) { tip.hidden = true; return; }
   let sub = '';
   if (d.type === 'person') sub = `${totalsText(d.counts)}<br><small>${fmtD(d.t0)} – ${fmtD(d.t1)}</small>`;
-  else if (d.type === 'calendar') sub = `${fmtD(d.t)}${d.allday ? ' · tüm gün' : ''}${d.photos ? ` · ${d.photos} foto` : ''}`;
+  else if (d.type === 'calendar') sub = `${fmtD(d.t)}${d.allday ? ' · ' + I18N.t('tl.all_day') : ''}${d.avail && d.avail !== 'busy' ? ' · ' + I18N.t('tl.avail.' + d.avail) : ''}${d.photos ? ` · ${d.photos} foto` : ''}`;
   else if (d.type === 'photos') sub = d.from === d.to ? fmtD(d.from) : `${fmtD(d.from)} – ${fmtD(d.to)}`;
   else if (d.type === 'chat') sub = `${fmtN(d.n)} mesaj (bu aralıkta)`;
   else if (d.type === 'note' || d.type === 'convo') sub = fmtD(d.t);
@@ -865,22 +899,25 @@ function showCrosshairTip(x, y, hourBlock) {
   if (spanDays <= HOUR_SPAN_DAYS && S.hours) {
     if (hourBlock) {
       const ln = LANES.find(l => l.key === hourBlock.lane);
-      const timeStr = hourBlock.allday ? 'tüm gün' : `${fmtHM(hourBlock.t0)}–${fmtHM(hourBlock.t1)}`;
-      let detail = hourBlock.n > 1 ? `${hourBlock.n} ${ln?.unit || 'kayıt'}` : (hourBlock.label || ln?.label || '');
+      const laneName = I18N.t('tl.lane.' + ln.key);
+      const timeStr = hourBlock.allday ? I18N.t('tl.all_day') : `${fmtHM(hourBlock.t0)}–${fmtHM(hourBlock.t1)}`;
+      let detail = hourBlock.n > 1 ? I18N.t('tl.unit.' + ln.key, { n: hourBlock.n }) : (hourBlock.label || laneName);
+      if (hourBlock.avail && hourBlock.avail !== 'busy') detail += ` (${I18N.t('tl.avail.' + hourBlock.avail)})`;
       if (hourBlock.lane === 'code' && (hourBlock.human || hourBlock.agent)) {
         const bits = [];
-        if (hourBlock.human) bits.push(`${hourBlock.human} insan`);
-        if (hourBlock.agent) bits.push(`${hourBlock.agent} ajan`);
-        detail = `${hourBlock.n} commit (${bits.join(' · ')})`;
+        if (hourBlock.human) bits.push(I18N.t('tl.human', { n: hourBlock.human }));
+        if (hourBlock.agent) bits.push(I18N.t('tl.agent', { n: hourBlock.agent }));
+        detail = I18N.t('tl.commits', { n: hourBlock.n, who: bits.join(' · ') });
       }
-      tip.innerHTML = `<b>${esc(ln?.label || hourBlock.lane)} · ${esc(timeStr)}</b>
+      tip.innerHTML = `<b>${esc(laneName)} · ${esc(timeStr)}</b>
         <div>${esc(detail)}</div>
         ${hourBlock.n > 1 && hourBlock.label ? `<small class="muted">${esc(hourBlock.label)}</small>` : ''}
-        ${hourBlock.eid ? '<small class="muted">tıkla: ayrıntı</small>' : ''}`;
-      placeTip(x, y);
+        ${hourBlock.eid ? `<small class="muted">${esc(I18N.t('tl.click_details'))}</small>` : ''}
+        ${TimelineExtras.chainHtml(hourBlock)}`;
+      placeTip(x, Math.min(y, sm.topY - 44));  // above the arcs
       return;
     }
-    tip.innerHTML = `<b>${fmtD(toD(t))} · ${fmtHM(t)}</b><span class="muted">Boş aralık</span>`;
+    tip.innerHTML = `<b>${fmtD(toD(t))} · ${fmtHM(t)}</b>${TimelineExtras.uncoveredHtml(sm, y, t) || `<span class="muted">${esc(I18N.t('tl.gap'))}</span>`}`;
     placeTip(x, y);
     return;
   }
@@ -889,20 +926,21 @@ function showCrosshairTip(x, y, hourBlock) {
   if (b) {
     for (const ln of sm.lanes) {
       if (b[ln.key]) {
-        rows.push(`<div class="tip-row"><i class="tip-dot c-${ln.color}"></i><span>${ln.label}</span><span>${b[ln.key].toLocaleString('tr-TR')}</span></div>`);
+        rows.push(`<div class="tip-row"><i class="tip-dot c-${ln.color}"></i><span>${esc(I18N.t('tl.lane.' + ln.key))}</span><span>${b[ln.key].toLocaleString(I18N.locale())}</span></div>`);
       }
     }
   }
   for (const p of S.pinned) {
     const pb = findBucketAt(p.buckets, t, p.step || S.density.step);
     if (pb && pb.total) {
-      rows.push(`<div class="tip-row"><i class="tip-dot c-${p.color}"></i><span>${esc(p.name)}</span><span>${pb.total.toLocaleString('tr-TR')}</span></div>`);
+      rows.push(`<div class="tip-row"><i class="tip-dot c-${p.color}"></i><span>${esc(p.name)}</span><span>${pb.total.toLocaleString(I18N.locale())}</span></div>`);
     }
   }
+  const uncovered = TimelineExtras.uncoveredHtml(sm, y, t);
   const head = b
-    ? (S.density.step === 'week' ? `${fmtD(b.d)} haftası` : fmtD(b.d))
+    ? (S.density.step === 'week' ? I18N.t('tl.week_of', { date: fmtD(b.d) }) : fmtD(b.d))
     : fmtD(toD(t));
-  tip.innerHTML = `<b>${esc(head)}</b>${rows.length ? `<div class="tip-rows">${rows.join('')}</div>` : '<span class="muted">Kayıt yok</span>'}`;
+  tip.innerHTML = `<b>${esc(head)}</b>${rows.length ? `<div class="tip-rows">${rows.join('')}</div>` : uncovered ? '' : `<span class="muted">${esc(I18N.t('tl.no_records'))}</span>`}${uncovered}`;
   placeTip(x, y);
 }
 

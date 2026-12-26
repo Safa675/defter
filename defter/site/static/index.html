@@ -110,6 +110,7 @@
 <main>
   <section id="tl" class="view">
     <canvas id="cv"></canvas>
+    <canvas id="ov" class="overview" role="slider" tabindex="0" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" data-i18n-aria="tl.overview" aria-label="Whole history: drag to move the visible period"></canvas>
     <div id="tip" class="tip" hidden></div>
     <div id="span" class="span-label"></div>
     <div id="pinned-bar" class="pinned-bar" hidden></div>
@@ -641,6 +642,7 @@
 </main>
 <script src="/static/d3-force.bundle.min.js"></script>
 <script src="/static/i18n.js"></script>
+<script src="/static/timeline-extras.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/records.js"></script>
 <script src="/static/mail.js"></script>
