@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 from defter.timeline import db
 from defter.site import auth as authmod
-from defter.site import blood_pressure, career, connections, health, macros, mail_view, progress, protocol, record_search
+from defter.site import blood_pressure, brain_checks, career, connections, health, macros, mail_view, progress, protocol, record_search
 from defter.site.data import NotSynthetic, Store
 
 STATIC = Path(__file__).parent / "static"
@@ -41,7 +41,7 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
                 "connections.js": "text/javascript", "blood-pressure.js": "text/javascript",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
-                "career.js": "text/javascript"}
+                "career.js": "text/javascript", "brain-checks.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 _thumb_sem = threading.Semaphore(2)  # /mnt/depo1 SMR: aynı anda en çok 2 dönüştürme
@@ -496,6 +496,15 @@ def make_handler(app: App):
                     return self.json(career.finish(data, today))
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, csv.Error):
                     return self.json({"error": "Career records could not be read."}, 503)
+            if path == "/api/brain/corrections":
+                vault = self.private_vault()
+                if not vault:
+                    return self.json(brain_checks.empty())
+                try:
+                    with closing(s.checked_conn()) as conn:
+                        return self.json(brain_checks.read_facts(vault, conn))
+                except (OSError, ValueError, KeyError, TypeError):
+                    return self.json({"error": "The list could not be read."}, 503)
             if path == "/api/records":
                 with closing(s.checked_conn()) as conn:
                     result = record_search.find(conn, q.get("q", ""), q.get("source", "all"),
@@ -578,7 +587,25 @@ def make_handler(app: App):
                 return self.json({"ok": s.decisions.undo(int(m.group(1)))})
             if path == "/api/link":
                 return self.json({"id": s.link_people(int(d["a"]), int(d["b"]))})
+            if path == "/api/brain/corrections/undo":
+                return self.brain_change(lambda vault: brain_checks.undo_fact(vault, str(d["id"])))
             return self.json({"error": "yok"}, 404)
+
+        def private_vault(self) -> Path | None:
+            """The owner's vault, or None while the site shows made-up data."""
+            vault, s = os.environ.get("BRAIN_REPO"), app.store
+            return Path(vault) if vault and not (s.require_synthetic or s.model().synthetic) else None
+
+        def brain_change(self, make):
+            """Run one change in the vault. A refusal names its reason, so that the page can explain it."""
+            vault = self.private_vault()
+            if not vault:
+                return self.json({"error": "missing"}, 404)
+            try:
+                make(vault)
+            except brain_checks.Refused as ex:
+                return self.json({"error": ex.code}, 409)
+            return self.json({"ok": True})
 
         def range(self, q: dict) -> tuple[str, str]:
             d0, d1 = q.get("from", ""), q.get("to", "")
