@@ -123,7 +123,7 @@ def digest(conn: sqlite3.Connection, start: str, end: str) -> dict:
     people = c("""SELECT p.display_name, count(*) FROM event e JOIN event_person ep ON ep.event_id=e.id
                   JOIN person p ON p.id=ep.person_id WHERE e.local_date BETWEEN ? AND ?
                   AND ep.role='in_photo' GROUP BY p.id ORDER BY 2 DESC LIMIT 15""", (start, end)).fetchall()
-    chats = c("""SELECT title, count(*) FROM event WHERE kind='whatsapp' AND local_date BETWEEN ? AND ?
+    chats = c("""SELECT title, count(*) FROM event WHERE kind IN ('whatsapp','linkedin','instagram') AND local_date BETWEEN ? AND ?
                  GROUP BY title ORDER BY 2 DESC LIMIT 10""", (start, end)).fetchall()
     places = c("""SELECT json_extract(payload,'$.moment') m, count(*) FROM event
                   WHERE kind IN ('photo','video') AND local_date BETWEEN ? AND ? AND m IS NOT NULL

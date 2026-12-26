@@ -31,8 +31,11 @@ const TYPES = {
 };
 const CAT_LABEL = { win: 'Başarı', work: 'İş / Proje', personal: 'Kişisel', health: 'Sağlık', infra: 'Altyapı' };
 const CAT_COLOR = { win: 'catWin', work: 'catWork', personal: 'catPersonal', health: 'catHealth', infra: 'catInfra' };
-const SRC = { contacts: 'Rehber', phone: 'Telefon', whatsapp: 'WhatsApp', 'iphone-photos': 'Fotoğraflar', email: 'E-posta' };
+const SRC = { contacts: 'Rehber', phone: 'Telefon', whatsapp: 'WhatsApp', 'iphone-photos': 'Fotoğraflar', email: 'E-posta', linkedin: 'LinkedIn', instagram: 'Instagram' };
 const KIND_TOT = { whatsapp: 'mesaj', photo: 'foto', video: 'video', calendar: 'etkinlik', note: 'not', convo: 'sohbet', email: 'e-posta', commit: 'commit' };
+for (const kind of ['linkedin', 'instagram', 'linkedin_connection', 'play', 'workout']) {
+  Object.defineProperty(KIND_TOT, kind, { get: () => I18N.t('kind.' + kind) });
+}
 const LANES = [
   { key: 'code',     label: 'Kod',     unit: 'commit',   color: 'code' },
   { key: 'email',    label: 'E-posta', unit: 'e-posta',  color: 'email' },

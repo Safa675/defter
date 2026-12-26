@@ -38,3 +38,34 @@ only, so there is no play duration and no album, and skips cannot be told from f
 within 60 seconds count once. Titles must be worded in English or Turkish. Plays show on the timeline's music lane, and
 the `digest` tool returns a period's most played tracks. Some large JSON exports have been reported cut short; if the
 count looks low, export HTML as well and put both in the folder (the same play is counted once).
+
+## LinkedIn
+
+1. On a computer: Me > Settings & Privacy > Data privacy > **Download your data** (formerly "Get a copy of your
+   data"). Choose the larger archive, or at least **Messages** and **Connections**, then **Request archive**. The
+   link comes by mail within 24 hours and works for 72 hours.
+2. Put the zip in `data/private/life/linkedin/`.
+3. If the import says it cannot tell which profile is yours, add your profile address
+   (`https://www.linkedin.com/in/…`) or your name as LinkedIn shows it to `me.txt`.
+
+`messages.csv` gives the messages (drafts and spam left out), `Connections.csv` one dated connection per person. New
+people get the alias `linkedin:<profile slug>`.
+
+Since 2026-12-20 LinkedIn's connections export holds only name, profile address and connection date: no e-mail,
+company or position ([LinkedIn help](https://www.linkedin.com/help/linkedin/answer/a1339364)). Those three are read
+from an older export when one is in the folder, so keep it there.
+
+## Instagram
+
+1. Instagram > Settings > Accounts Center > Your information and permissions > **Export your information** > Create
+   export > Export to device. Choose only **Messages**, the date range **All time**, and the format **JSON**, not HTML.
+   The file is offered for 4 days ([Instagram help](https://help.instagram.com/181231772500920)).
+2. Put the zip (every part, if there are several) in `data/private/life/instagram/`.
+3. If the import cannot tell which participant is you, add your Instagram display name to `me.txt`.
+
+Direct messages are read from the inbox, requests, archived and hidden folders. Whether Meta's export holds vanish mode,
+unsent and end-to-end encrypted messages was not verified. The export carries no usernames: a new person's
+alias is `instagram:<handle>`, taken from the chat folder's name. Watch and saved history are not imported.
+
+LinkedIn, Instagram and YouTube Music records stay in the laptop database like WhatsApp and mail: they are never
+listed by `delta`, and a VPS refresh never gets the life folder. Workouts are kept out of `delta` too.

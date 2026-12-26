@@ -27,7 +27,8 @@ PHOTO_KINDS = ("photo", "video")
 # Defter'in kayıtları (brain_* + commit): kürate notlar "note", sohbet arşivi "convo", git commit'leri "code" şeridine düşer.
 DENSITY_KINDS = {"photo": "photo", "video": "photo", "whatsapp": "whatsapp", "calendar": "calendar",
                  "note": "note", "email": "email", "commit": "code", "brain_note": "note",
-                 "brain_conversation": "convo", "brain_session": "convo", "workout": "workout", "play": "music"}
+                 "brain_conversation": "convo", "brain_session": "convo", "workout": "workout", "play": "music",
+                 "linkedin": "whatsapp", "instagram": "whatsapp"}
 EVENT_BODY_LIMIT = 12000  # panelde gösterilen en çok karakter; sohbetler yüzlerce KB olabilir
 # kişinin o dönemdeki ağırlığı: bir ortak etkinlik ≈ 15 mesaj
 WEIGHT = {"whatsapp": 1, "email": 2, "photo": 4, "video": 4, "note": 3, "calendar": 15}

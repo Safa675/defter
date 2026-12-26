@@ -36,6 +36,36 @@ YOUTUBE_MUSIC = {
 }
 
 
+LINKEDIN = {
+    "en": {"unit": "messages", "none": "No export yet", "waiting": "Export found, waiting for a refresh",
+           "failed": "Last import failed: {reason}", "detail": "{chats} conversations · {connections} connections",
+           "setup": "On a computer: LinkedIn > Me > Settings & Privacy > Data privacy > Download your data, pick "
+                    "the larger archive (or Messages and Connections) and Request archive. Put the zip in "
+                    "data/private/life/linkedin/. If it cannot tell which profile is yours, add your profile "
+                    "address to me.txt."},
+    "tr": {"unit": "mesaj", "none": "Henüz dışa aktarım yok", "waiting": "Dışa aktarım bulundu, yenileme bekleniyor",
+           "failed": "Son içe aktarma başarısız: {reason}", "detail": "{chats} sohbet · {connections} bağlantı",
+           "setup": "Bilgisayardan: LinkedIn > Ben > Ayarlar ve Gizlilik > Veri Gizliliği > Verilerinizi indirin; "
+                    "büyük arşivi (ya da Mesajlar ve Bağlantılar'ı) seçip Arşiv talep edin. Zip'i "
+                    "data/private/life/linkedin/ klasörüne koyun. Hangi profilin sizin olduğunu bulamazsa profil "
+                    "adresinizi me.txt'ye ekleyin."},
+}
+INSTAGRAM = {
+    "en": {"unit": "messages", "none": "No export yet", "waiting": "Export found, waiting for a refresh",
+           "failed": "Last import failed: {reason}", "detail": "{chats} conversations",
+           "setup": "Instagram > Settings > Accounts Center > Your information and permissions > Export your "
+                    "information > Create export > Export to device: only Messages, all time, format JSON. Put the "
+                    "zip in data/private/life/instagram/. If it cannot tell which participant is you, add your "
+                    "display name to me.txt."},
+    "tr": {"unit": "mesaj", "none": "Henüz dışa aktarım yok", "waiting": "Dışa aktarım bulundu, yenileme bekleniyor",
+           "failed": "Son içe aktarma başarısız: {reason}", "detail": "{chats} sohbet",
+           "setup": "Instagram > Ayarlar > Hesaplar Merkezi > Bilgilerin ve izinlerin > Bilgilerini dışa aktar > "
+                    "Dışa aktarım oluştur > Cihaza aktar: yalnız mesajlar, tüm zamanlar, format JSON. Zip'i "
+                    "data/private/life/instagram/ klasörüne koyun. Hangi katılımcının siz olduğunu bulamazsa "
+                    "görünen adınızı me.txt'ye ekleyin."},
+}
+
+
 def card(conn: sqlite3.Connection, life_dir: Path | None, *, ident: str, name: str, text: dict, where: str,
          tab: str, filter: str | None = None, extra: dict | None = None) -> dict:
     """A card for one export source: `where` selects its events, `text` holds its EN and TR strings, `extra` fills
@@ -81,3 +111,19 @@ def youtube_music(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
                           "WHERE e.kind = 'play'").fetchone()[0]
     return card(conn, life_dir, ident="youtube-music", name="YouTube Music", text=YOUTUBE_MUSIC,
                 where="e.kind = 'play'", tab="tl", extra={"tracks": tracks})
+
+
+def _chats(conn: sqlite3.Connection, kind: str) -> int:
+    return conn.execute("SELECT COUNT(DISTINCT json_extract(payload, '$.chat_jid')) FROM event WHERE kind = ?",
+                        (kind,)).fetchone()[0]
+
+
+def linkedin(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
+    connections = conn.execute("SELECT COUNT(*) FROM event WHERE kind = 'linkedin_connection'").fetchone()[0]
+    return card(conn, life_dir, ident="linkedin", name="LinkedIn", text=LINKEDIN, where="e.kind = 'linkedin'",
+                tab="records", filter="linkedin", extra={"chats": _chats(conn, "linkedin"), "connections": connections})
+
+
+def instagram(conn: sqlite3.Connection, life_dir: Path | None) -> dict:
+    return card(conn, life_dir, ident="instagram", name="Instagram", text=INSTAGRAM, where="e.kind = 'instagram'",
+                tab="records", filter="instagram", extra={"chats": _chats(conn, "instagram")})

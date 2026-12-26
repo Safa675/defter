@@ -29,6 +29,15 @@ I18N.extend({
     'act.type.Run': 'Run', 'act.type.Ride': 'Ride', 'act.type.Walk': 'Walk', 'act.type.Hike': 'Hike',
     'act.type.Swim': 'Swim', 'act.type.Workout': 'Workout', 'act.type.Weight Training': 'Weight training',
 
+    'records.kind.linkedin': 'LinkedIn',
+    'records.kind.linkedin_connection': 'LinkedIn connection',
+    'records.kind.instagram': 'Instagram',
+    'kind.linkedin': 'LinkedIn messages',
+    'kind.instagram': 'Instagram messages',
+    'kind.linkedin_connection': 'LinkedIn connections',
+    'kind.play': 'plays',
+    'kind.workout': 'activities',
+
     'tl.lane.music': 'Music',
     'tl.unit.music': 'plays',
     'tl.lane.workout': 'Workout',
@@ -61,6 +70,15 @@ I18N.extend({
     'act.col': 'Akt.',
     'act.type.Run': 'Koşu', 'act.type.Ride': 'Bisiklet', 'act.type.Walk': 'Yürüyüş', 'act.type.Hike': 'Doğa yürüyüşü',
     'act.type.Swim': 'Yüzme', 'act.type.Workout': 'Antrenman', 'act.type.Weight Training': 'Ağırlık',
+
+    'records.kind.linkedin': 'LinkedIn',
+    'records.kind.linkedin_connection': 'LinkedIn bağlantısı',
+    'records.kind.instagram': 'Instagram',
+    'kind.linkedin': 'LinkedIn mesajı',
+    'kind.instagram': 'Instagram mesajı',
+    'kind.linkedin_connection': 'LinkedIn bağlantısı',
+    'kind.play': 'dinleme',
+    'kind.workout': 'aktivite',
 
     'tl.lane.music': 'Müzik',
     'tl.unit.music': 'dinleme',

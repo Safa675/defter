@@ -591,6 +591,8 @@ def overview(
             "items": [
                 _mail_item(conn, eff_life),
                 _whatsapp_item(conn, eff_life),
+                source_cards.linkedin(conn, eff_life),
+                source_cards.instagram(conn, eff_life),
                 _calendar_item(conn, eff_life),
                 _contacts_item(conn, eff_life),
             ],

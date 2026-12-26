@@ -8,6 +8,8 @@ Layout of the life folder (default data/private/life, outside git):
     keep/*.json         Google Keep snapshots
     strava/             Strava bulk export zip or its activities.csv (defter.strava)
     youtube-music/      Takeout watch history, JSON or HTML (defter.youtube_music)
+    linkedin/           LinkedIn data export: messages.csv, Connections.csv (defter.linkedin)
+    instagram/          Meta "Download your information" JSON export (defter.instagram)
     whatsapp/*.txt|zip  WhatsApp "Export chat" files (without media)
     whatsapp/web-sync.jsonl  optional, written by extensions/whatsapp-web on 127.0.0.1
     me.txt              optional, one per line: your WhatsApp display names and e-mail addresses
@@ -36,7 +38,7 @@ from defter.timeline.sources.contacts import e164, whatsapp_jid
 from defter.timeline.timeutil import DEFAULT_TZ
 
 from . import github as github_source
-from . import strava, youtube_music
+from . import instagram, linkedin, strava, youtube_music
 from .export_files import import_safely
 from .keep import ingest_keep, save_takeout
 from .whatsapp_web import load_web_messages
@@ -493,7 +495,9 @@ def ingest_life(conn, folder: Path, vault: Path | None = None) -> dict:
     if keep_count is not None:
         stats["keep"] = keep_count
     exports = {"strava": lambda sub: strava.ingest(conn, sub, vault),
-               "youtube-music": lambda sub: youtube_music.ingest(conn, sub)}
+               "youtube-music": lambda sub: youtube_music.ingest(conn, sub),
+               "linkedin": lambda sub: linkedin.ingest(conn, sub, me),
+               "instagram": lambda sub: instagram.ingest(conn, sub, me)}
     for name, run in exports.items():
         sub = folder / name
         if sub.is_dir() and (result := import_safely(conn, sub, lambda: run(sub))) is not None:

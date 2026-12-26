@@ -9,7 +9,8 @@ import re
 import sqlite3
 import sys
 import zipfile
-from collections.abc import Callable, Iterator
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 ERROR_FILE = ".import-error"
@@ -29,6 +30,34 @@ def export_files(folder: Path, pattern: re.Pattern) -> Iterator[tuple[str, str, 
             relative = path.relative_to(folder).as_posix()
             if pattern.search(relative):
                 yield "", relative, path.read_bytes()
+
+
+def merge_files(files: Iterable[Iterable[tuple]]) -> dict:
+    """{key: rows} over several files of (key, row). A row that two exports repeat is one; the same row twice in
+    one file is two. A later file's copy of a row replaces an earlier one."""
+    merged: dict = {}
+    for rows in files:
+        here: dict = {}
+        for key, row in rows:
+            here.setdefault(key, []).append(row)
+        for key, group in here.items():
+            if len(group) >= len(merged.get(key, ())):
+                merged[key] = group
+    return merged
+
+
+def own_names(me: set[str], found: list[str], threads: list[set[str]]) -> str | None:
+    """Which participant is you: a me.txt entry, else a name the export gives as its owner's, else the only one
+    present in more conversations than anybody else."""
+    everyone = set().union(*threads) if threads else set()
+    for wanted in (me, found):
+        folded = {" ".join(name.split()).casefold() for name in wanted}
+        if hit := sorted(name for name in everyone if " ".join(name.split()).casefold() in folded):
+            return hit[0]
+    ranked = Counter(name for members in threads for name in members).most_common(2)
+    if ranked and len(threads) > 1 and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
+        return ranked[0][0]
+    return None
 
 
 def import_safely(conn: sqlite3.Connection, folder: Path, ingest: Callable[[], dict | None]) -> dict | None:
