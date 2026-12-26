@@ -16,7 +16,7 @@ from pathlib import Path
 BOX_KINDS = ("brain_note", "brain_conversation", "brain_session")
 _PER_EVENT = (("brain_reference", "event_id"), ("passage", "event_id"), ("event_person", "event_id"),
               ("media", "event_id"), ("tag", "event_id"), ("event_track", "event_id"))
-_WHOLE = ("person_alias", "person", "person_match", "track", "place", "dream", "dream_eval")
+_WHOLE = ("person_alias", "alias_moved", "person", "person_match", "track", "place", "dream", "dream_eval")
 
 
 def export_box(db: Path, out: Path, with_life: bool = False) -> dict:

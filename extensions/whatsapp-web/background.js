@@ -403,19 +403,46 @@ async function extractMessagesInMainWorld(sinceTs) {
       req.onerror = () => reject(req.error || new Error("Message cursor failed"));
     });
 
+    // WhatsApp keeps base64 placeholders ("+AbC9…=") where a contact has no name yet: never a human's name.
+    const JUNK_NAME = /^\+[A-Za-z0-9+/]*={1,2}$/;
+    const firstName = (...names) => names.find((n) => n && !JUNK_NAME.test(String(n).trim())) || null;
+
+    // An account's phone number is missing from most `@lid` contacts. Other local records can still name it: a lid
+    // mapping store, the contact's own fields, or the phone contact that points back at the lid.
+    const jidText = (v) => (typeof v === "string" ? v : v && typeof v === "object" ? v._serialized || "" : "");
+    const isLid = (s) => /^\d+@lid$/.test(s);
+    const phoneOf = (s) => (/^\d{8,15}@(c\.us|s\.whatsapp\.net)$/.test(s) ? s.split("@")[0] : null);
+    const lidPhones = new Map();
+    const learn = (key, row, bareFields) => {
+      const values = [jidText(key), ...Object.values(row && typeof row === "object" ? row : {}).map(jidText), jidText(row)];
+      const lids = [...new Set(values.filter(isLid))];
+      let phones = [...new Set(values.map(phoneOf).filter(Boolean))];
+      if (!phones.length && bareFields) {
+        phones = [...new Set(bareFields.map((f) => String(row?.[f] ?? "").replace(/^\+/, "")).filter((v) => /^\d{8,15}$/.test(v)))];
+      }
+      if (lids.length === 1 && phones.length === 1) lidPhones.set(lids[0], phones[0]);
+    };
+    for (const name of ms.objectStoreNames) {
+      if (!/lid/i.test(name) || !/map|pn|phone/i.test(name)) continue;
+      for (const [key, row] of await readAllMap(ms, name, null)) learn(key, row, ["phoneNumber", "phone", "pn"]);
+    }
+    for (const [key, c] of contacts) {
+      if (!c?.phoneNumber) learn(key, { id: c?.id, lid: c?.lid, pn: c?.pn, phone: c?.phone }, ["pn", "phone"]);
+    }
+
     const resolveContactName = (jid) => {
       if (!jid) return null;
       const c = contacts.get(jid);
       if (!c) return null;
-      return c.name || c.pushname || c.shortName || null;
+      return firstName(c.name, c.pushname, c.shortName);
     };
 
     const resolveContactPhone = (jid) => {
       if (!jid) return null;
       const c = contacts.get(jid);
-      if (c && c.phoneNumber) return String(c.phoneNumber);
+      if (c && c.phoneNumber) return jidText(c.phoneNumber) || String(c.phoneNumber);
       if (jid.endsWith("@c.us")) return jid.split("@")[0];
-      return null;
+      return lidPhones.get(jid) || null;
     };
 
     const messages = [];
@@ -450,8 +477,7 @@ async function extractMessagesInMainWorld(sinceTs) {
       const grpRec = isGroup ? groups.get(chatJid) : null;
       const chatPhone = isGroup ? null : resolveContactPhone(chatJid);
       const chatName =
-        chatRec?.name ||
-        grpRec?.subject ||
+        firstName(chatRec?.name, grpRec?.subject) ||
         resolveContactName(chatJid) ||
         chatPhone ||
         chatJid;

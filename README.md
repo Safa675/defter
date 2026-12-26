@@ -85,17 +85,36 @@ Photos stay out of the vault's git history: they are read from `gym-progress/` i
 `/api/progress/photo?name=` endpoint, which serves only plain image names from that one folder.
 The synthetic demo serves empty ledgers and no photos.
 
-Open **Eşleşmeler** at `http://localhost:3050/#mx` to review which e-mail and WhatsApp
-identities belong to the same person. `./defter-site automatch` settles pending suggestions
+Open **People** at `http://localhost:3050/#people` for about 20 people you have been in touch with
+lately. Nobody keeps this list: a person can be on it once you have both written to each other
+(WhatsApp or e-mail), and messages and filed records of the last 120 days decide the order, newest
+and most frequent first. Newsletters, companies and people who only share a group with you are left
+out. Each person has a page with a permanent address (`#people/<id>`): last contact and its channel,
+and the newest filed records that name them. A first name alone counts as a mention only when nobody
+else you talked to in the last year has it. Everything is computed on this machine. The page does
+not list promises: the installed local model missed too many and rarely noticed when one was kept.
+
+**Same person?** at the bottom of that page (the old `#mx` address still opens it) reviews which e-mail
+and WhatsApp identities belong to the same person. `./defter-site automatch` settles pending suggestions
 from exact evidence and prints what it would decide without writing anything; add `--apply`
 to record those decisions. A WhatsApp number in that sender's e-mail, or the e-mail address
 in that contact's own WhatsApp message, merges the two. A shared sender address (`noreply@`,
 `info@`, `bilgi@`, `invitations@`), first names whose surnames don't overlap, or a second
 WhatsApp number for someone already linked to one keeps them apart. Everything else, such as
-a first name alone, stays for review. Auto decisions show under **Otomatik** and **Otomatik
-ayrılan** with the rule and its confidence. Undo them one by one, or a whole run with
+a first name alone, stays for review. Auto decisions show under **Automatic** and **Kept apart
+automatically** with the rule and its confidence. Undo them one by one, or a whole run with
 `--undo BATCH`. The command never changes a pair that already has a decision, including one
 you undid.
+
+Cards show how often the two sides turn up together: shared WhatsApp groups, shared contacts and days
+on which both were active. That evidence raises a doubtful name match and puts the cards that would
+join the most records first, but it never merges anyone by itself. Near names (a typo, a missing
+middle name, a trailing tag such as "İTÜ") are suggested and never merged without a decision.
+
+Every person has a permanent ID (`k` and 12 hex digits), kept with the decisions in
+`people.sqlite` next to `decisions.sqlite`, outside the database that `refresh` rebuilds. Back the
+two files up together. After a merge the old IDs still open the joined person, and undoing the merge
+gives each side its own ID back.
 
 Open **Bağlantılar** at `http://localhost:3050/#connections` for a live overview of
 every connected source (email accounts, WhatsApp, second-brain notes, AI archives,

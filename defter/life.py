@@ -35,7 +35,7 @@ from defter.timeline.timeutil import DEFAULT_TZ
 
 from . import github as github_source
 from .keep import ingest_keep, save_takeout
-from .whatsapp_web import load_web_messages
+from .whatsapp_web import clean_name, is_jid, load_web_messages
 
 IMPORTER = "defter.life@1"
 SNIPPET = 200
@@ -136,6 +136,124 @@ def _wa_dedupe_text(text: str, msg_type: str) -> str:
     return " ".join(text.translate(_INVISIBLE).split())
 
 
+def _phone_jid(phone: str | None, jid: str | None) -> str | None:
+    if phone:
+        return whatsapp_jid(phone)
+    head, _, server = (jid or "").partition("@")
+    return whatsapp_jid(head) if server in ("c.us", "s.whatsapp.net") and head.isdigit() else None
+
+
+class WebIdentities:
+    """Who sent each WhatsApp Web message, as one alias per WhatsApp account.
+
+    The phone number wins, whichever message it was seen on; without one the account's own `…@lid` identifier is kept.
+    `export:<name>` is only for senders with neither, which means phone-free .txt exports.
+    """
+
+    def __init__(self, messages: list[dict]):
+        self.phone_of: dict[str, str] = {}      # lid -> phone jid (the newest one seen)
+        self.names: dict[str, list[str]] = {}   # alias -> names, oldest first
+        incoming = [(m, self.jid(m)) for m in messages if not m["from_me"]]
+        for m, jid in incoming:
+            phone = _phone_jid(m["phone"], jid)
+            if phone and jid and jid.endswith("@lid"):
+                self.phone_of[jid] = phone
+        by_name: dict[str, set[str]] = {}
+        for m, jid in incoming:
+            alias, name = self._identified(m, jid), self.name(m)
+            if alias and name:
+                by_name.setdefault(norm(name), set()).add(alias)
+                known = self.names.setdefault(alias, [])
+                if name in known:
+                    known.remove(name)
+                known.append(name)
+        self.of_name: dict[str, str] = {}  # a name that belongs to exactly one phone, or else to exactly one lid
+        for name, aliases in by_name.items():
+            phones = {a for a in aliases if not a.endswith("@lid")}
+            if len(phones or aliases) == 1:
+                self.of_name[name] = next(iter(phones or aliases))
+
+    @staticmethod
+    def jid(m: dict) -> str | None:
+        return m["sender_jid"] or (m["chat_jid"] if m["chat_type"] == "dm" else None)
+
+    @staticmethod
+    def name(m: dict) -> str | None:
+        name = clean_name(m["chat"] if m["chat_type"] == "dm" else m["sender"])
+        return None if is_jid(name) else name
+
+    def _identified(self, m: dict, jid: str | None) -> str | None:
+        phone = _phone_jid(m["phone"], jid) or self.phone_of.get(jid or "")
+        return phone or (jid if jid and jid.endswith("@lid") else None)
+
+    def sender(self, m: dict) -> tuple[str, str]:
+        """(alias, display name) of an incoming message."""
+        jid = self.jid(m)
+        alias, name = self._identified(m, jid), self.name(m)
+        shown = name or (self.names.get(alias or "") or [None])[-1] or jid or m["chat"]
+        return alias or self.for_name(shown), shown
+
+    def for_name(self, name: str) -> str:
+        return self.of_name.get(norm(name), f"export:{name}")
+
+
+def _alias_owner(conn, alias: str) -> int | None:
+    row = conn.execute("SELECT person_id FROM person_alias WHERE source_kind='whatsapp' AND alias=?", (alias,)).fetchone()
+    return row[0] if row else None
+
+
+def _join_lids(conn, batch: Batch, who: WebIdentities) -> None:
+    """A `…@lid` whose phone is known is the person with that phone. One made before the phone was known is merged."""
+    for lid, phone in sorted(who.phone_of.items()):
+        name = (who.names.get(phone) or [phone])[-1]
+        pid, old = batch.person(phone, name, "whatsapp"), _alias_owner(conn, lid)
+        if old is None:
+            conn.execute("INSERT INTO person_alias (person_id, source_kind, alias, name) VALUES (?,'whatsapp',?,?)",
+                         (pid, lid, name))
+        elif old != pid:
+            others = conn.execute("SELECT count(*) FROM person_alias WHERE person_id=? AND NOT (source_kind='whatsapp' "
+                                  "AND (alias LIKE '%@lid' OR alias LIKE 'export:%'))", (old,)).fetchone()[0]
+            if others:  # the account moved to a new number: the old number keeps its own person
+                conn.execute("UPDATE person_alias SET person_id=? WHERE source_kind='whatsapp' AND alias=?", (pid, lid))
+                continue
+            conn.execute("UPDATE OR IGNORE event_person SET person_id=? WHERE person_id=?", (pid, old))
+            conn.execute("UPDATE person_alias SET person_id=? WHERE person_id=?", (pid, old))
+            conn.execute("DELETE FROM person WHERE id=?", (old,))
+    batch._person_cache.clear()
+
+
+def _settle_names(conn, who: WebIdentities, used: set[str]) -> None:
+    """Show each account's newest name, and retire `export:<name>` people that now have a real identity.
+
+    `alias_moved` remembers where such a name went, so a match decision made on it still applies."""
+    conn.execute("CREATE TABLE IF NOT EXISTS alias_moved (source_kind TEXT NOT NULL, old_alias TEXT NOT NULL, "
+                 "alias TEXT NOT NULL, PRIMARY KEY (source_kind, old_alias))")
+    owners: dict[str, set[str]] = {}
+    for alias, names in who.names.items():
+        if (pid := _alias_owner(conn, alias)) is None:
+            continue
+        conn.execute("UPDATE person_alias SET name=? WHERE source_kind='whatsapp' AND alias=?", (names[-1], alias))
+        if not conn.execute("SELECT 1 FROM person_alias WHERE person_id=? AND source_kind<>'whatsapp'", (pid,)).fetchone():
+            conn.execute("UPDATE person SET display_name=? WHERE id=?", (names[-1], pid))
+        for name in names:
+            owners.setdefault(f"export:{name}", set()).add(alias)
+    for old, aliases in owners.items():
+        if old in used:
+            conn.execute("DELETE FROM alias_moved WHERE source_kind='whatsapp' AND old_alias=?", (old,))
+        else:
+            # Only an account without a phone was ever filed under its name, so a namesake with a phone does not count.
+            # A name two such accounts share says nothing about either.
+            candidates = {a for a in aliases if a.endswith("@lid")} or aliases
+            if len(candidates) == 1:
+                conn.execute("INSERT OR REPLACE INTO alias_moved VALUES ('whatsapp',?,?)", (old, next(iter(candidates))))
+    stale = [(pid, alias) for pid, alias in conn.execute(
+        "SELECT person_id, alias FROM person_alias WHERE source_kind='whatsapp' AND alias LIKE 'export:%'") if alias not in used]
+    for pid, alias in stale:
+        conn.execute("DELETE FROM person_alias WHERE source_kind='whatsapp' AND alias=?", (alias,))
+        conn.execute("DELETE FROM person WHERE id=? AND id NOT IN (SELECT person_id FROM person_alias) "
+                     "AND id NOT IN (SELECT person_id FROM event_person)", (pid,))
+
+
 def ingest_whatsapp(conn, folder: Path, me: set[str] = frozenset()) -> dict:
     batch = Batch(conn, "whatsapp-export", folder, IMPORTER)
     drop_other_snapshots(conn, "whatsapp-export", batch.source_id)
@@ -145,13 +263,14 @@ def ingest_whatsapp(conn, folder: Path, me: set[str] = frozenset()) -> dict:
     web_messages = load_web_messages(folder)
     seen_chats: set[str] = set()
     web_keys: Counter[tuple[str, str, str]] = Counter()
-    phones_for_name: dict[str, set[str]] = {}
-    for wm in web_messages:
-        if wm["phone"]:
-            person_name = wm["chat"] if wm["chat_type"] == "dm" else (wm["sender"] or "")
-            if person_name:
-                phones_for_name.setdefault(norm(person_name), set()).add(whatsapp_jid(wm["phone"]))
-    unique_phone_jid = {k: next(iter(v)) for k, v in phones_for_name.items() if len(v) == 1}
+    who = WebIdentities(web_messages)
+    used: set[str] = set()  # `export:<name>` aliases this import still needs
+    _join_lids(conn, batch, who)
+
+    def link(eid: int, alias: str, name: str, kind: str) -> None:
+        if alias.startswith("export:"):
+            used.add(alias)
+        batch.link_person(eid, batch.person(alias, name, "whatsapp"), "counterpart" if kind == "dm" else "sender")
 
     for wm in web_messages:
         ts = dt.datetime.fromtimestamp(wm["t"], tz=DEFAULT_TZ)
@@ -182,10 +301,7 @@ def ingest_whatsapp(conn, folder: Path, me: set[str] = frozenset()) -> dict:
             },
         )
         if not from_me:
-            person = chat if kind == "dm" else (wm["sender"] or wm["sender_jid"] or chat)
-            alias = whatsapp_jid(wm["phone"]) if wm["phone"] else unique_phone_jid.get(norm(person), f"export:{person}")
-            batch.link_person(eid, batch.person(alias, person, "whatsapp"),
-                              "counterpart" if kind == "dm" else "sender")
+            link(eid, *who.sender(wm), kind)
         stats["messages"] += 1
         stats["web_messages"] += 1
 
@@ -227,10 +343,9 @@ def ingest_whatsapp(conn, folder: Path, me: set[str] = frozenset()) -> dict:
                          "sender": m["sender"], "type": msg_type})
             if not from_me:
                 person = chat if kind == "dm" else m["sender"]
-                alias = unique_phone_jid.get(norm(person), f"export:{person}")
-                batch.link_person(eid, batch.person(alias, person, "whatsapp"),
-                                  "counterpart" if kind == "dm" else "sender")
+                link(eid, who.for_name(person), person, kind)
             stats["messages"] += 1
+    _settle_names(conn, who, used)
     stats["chats"] = len(seen_chats)
     return stats
 

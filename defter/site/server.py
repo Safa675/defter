@@ -34,12 +34,13 @@ from defter.timeline import db
 from defter.site import auth as authmod
 from defter.site import blood_pressure, career, connections, health, macros, mail_view, progress, protocol, record_search
 from defter.site.data import NotSynthetic, Store
+from defter.site.people import Pages
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "d3-force.bundle.min.js": "text/javascript", "records.js": "text/javascript",
                 "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
-                "connections.js": "text/javascript", "blood-pressure.js": "text/javascript",
+                "connections.js": "text/javascript", "blood-pressure.js": "text/javascript", "people.js": "text/javascript",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
                 "career.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -109,6 +110,7 @@ def wa_sync_token(auth_root: Path, *, create: bool = False) -> str | None:
 class App:
     def __init__(self, store: Store | None = None, auth: authmod.Auth | None = None):
         self.store = store or Store()
+        self.people = Pages(self.store)
         self.auth = auth or authmod.Auth()
         self.origins = allowed_origins()
 
@@ -420,7 +422,7 @@ def make_handler(app: App):
                 return self.json(s.hours(*self.range(q)))
             if path == "/api/person-strip":
                 step = q.get("step") if q.get("step") in ("day", "week", "month") else None
-                res = s.person_strip(int(q["id"]), *self.range(q), step)
+                res = s.person_strip(q["id"], *self.range(q), step)
                 return self.json(res) if res else self.json({"error": "yok"}, 404)
             if path == "/api/window":
                 return self.json(s.window(*self.range(q)))
@@ -552,9 +554,15 @@ def make_handler(app: App):
                 if st not in ("pending", "auto", "dismissed", "same", "different", "blocked", "all"):
                     raise ValueError
                 return self.json(s.matches(st))
-            m = re.fullmatch(r"/api/person/(\d+)", path)
+            if path == "/api/people":
+                return self.json(app.people.list())
+            m = re.fullmatch(r"/api/people/(k[0-9a-f]{12})", path)
             if m:
-                p = s.person(int(m.group(1)))
+                p = app.people.person(m.group(1))
+                return self.json(p) if p else self.json({"error": "yok"}, 404)
+            m = re.fullmatch(r"/api/person/(k[0-9a-f]{12})", path)
+            if m:
+                p = s.person(m.group(1))
                 return self.json(p) if p else self.json({"error": "yok"}, 404)
             m = re.fullmatch(r"/api/event/(\d+)", path)
             if m:
@@ -577,7 +585,7 @@ def make_handler(app: App):
             if m:
                 return self.json({"ok": s.decisions.undo(int(m.group(1)))})
             if path == "/api/link":
-                return self.json({"id": s.link_people(int(d["a"]), int(d["b"]))})
+                return self.json({"id": s.link_people(str(d["a"]), str(d["b"]))})
             return self.json({"error": "yok"}, 404)
 
         def range(self, q: dict) -> tuple[str, str]:

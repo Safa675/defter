@@ -921,9 +921,9 @@ function renderPinnedBar() {
 
 $('#pinned-bar')?.addEventListener('click', e => {
   const unpin = e.target.closest('[data-unpin]');
-  if (unpin) { togglePin(+unpin.dataset.unpin, ''); return; }
+  if (unpin) { togglePin(unpin.dataset.unpin, ''); return; }
   const open = e.target.closest('[data-open-pin]');
-  if (open) openPerson(+open.dataset.openPin);
+  if (open) openPerson(open.dataset.openPin);
 });
 
 async function togglePin(cid, name) {
@@ -961,7 +961,7 @@ function openPanel(html) { pbody.innerHTML = html; panel.hidden = false; panel.s
 function select(d) {
   S.selected = d; draw();
   const id = d.id.split(':')[1];
-  if (d.type === 'person') openPerson(+id);
+  if (d.type === 'person') openPerson(id);
   else if (d.type === 'calendar' || d.type === 'note' || d.type === 'convo') openEvent(+id, d.type);
   else if (d.type === 'photos') openPhotos(d);
   else if (d.type === 'chat') openChat(d);
@@ -976,6 +976,7 @@ function photoGrid(photos) {
 async function openPerson(cid) {
   openPanel('<div class="empty">Yükleniyor…</div>');
   const p = await api(`/api/person/${cid}`);
+  cid = p.id;  // birleşmiş bir kimlik bugünkü kişiye çözülür
   const w = p.weeks;
   const isPinned = S.pinned.some(x => x.id === cid);
   openPanel(`
@@ -1025,7 +1026,7 @@ async function openPerson(cid) {
     const b = e.target.closest('[data-link]');
     if (!b) return;
     if (!confirm(`"${p.name}" ile "${b.querySelector('span').textContent}" aynı kişi olarak bağlansın mı? (Geri alınabilir.)`)) return;
-    await post('/api/link', { a: cid, b: +b.dataset.link });
+    await post('/api/link', { a: cid, b: b.dataset.link });
     await afterDecision(cid);
   });
 }
@@ -1055,7 +1056,7 @@ function wirePanel(cid) {
     if (!t) return;
     if (t.dataset.photo) return openLightbox(t.dataset.photo);
     if (t.dataset.event) { zoomTo(t.dataset.d, t.dataset.d, 10); return openEvent(+t.dataset.event, t.dataset.kind); }
-    if (t.dataset.person) { S.selected = S.nodes.get('p:' + t.dataset.person) || null; draw(); return openPerson(+t.dataset.person); }
+    if (t.dataset.person) { S.selected = S.nodes.get('p:' + t.dataset.person) || null; draw(); return openPerson(t.dataset.person); }
     if (t.dataset.undo) { await post(`/api/decision/${t.dataset.undo}/undo`, {}); return afterDecision(cid); }
     if (t.dataset.split) {
       const p = JSON.parse(t.dataset.split);
@@ -1072,9 +1073,8 @@ function wirePanel(cid) {
 async function afterDecision(cid) {
   await refreshMeta();
   fetchWindow();
-  if (!$('#mx').hidden) loadMatches();
+  if (!$('#people').hidden) loadPeople({ jump: false });
   if (cid != null) {
-    // kişi kimliği birleşmeyle değişebilir: aynı adı taşıyan grubu bul
     try { await openPerson(cid); } catch (e) { closePanel(); }
   }
 }
@@ -1165,67 +1165,10 @@ function openLightbox(mid) {
 }
 $('#lightbox').onclick = () => { $('#lightbox').hidden = true; };
 
-// ------------------------------------------------------------------ eşleşmeler sekmesi
-let mxStatus = 'pending';
-const MX_SEG = [['pending', 'Bekleyen'], ['auto', 'Otomatik'], ['dismissed', 'Otomatik ayrılan'], ['same', 'Onaylanan'], ['different', 'Reddedilen'], ['all', 'Hepsi']];
-const ST_LABEL = { pending: 'bekliyor', auto: 'otomatik', dismissed: 'otomatik farklı', same: 'aynı (Tuna)', different: 'farklı (Tuna)', blocked: 'engellendi' };
-
-async function loadMatches() {
-  const m = await api(`/api/matches?status=${mxStatus}`);
-  $('#mx-seg').innerHTML = MX_SEG.map(([k, l]) => {
-    const n = k === 'all' ? Object.values(m.counts).reduce((a, b) => a + b, 0) : (m.counts[k] || 0);
-    return `<button data-st="${k}" class="${k === mxStatus ? 'on' : ''}">${l} ${n}</button>`;
-  }).join('');
-  $('#mx-list').innerHTML = m.items.length ? m.items.map(matchCard).join('') : '<div class="empty">Burada bir şey yok.</div>';
-  for (const el of document.querySelectorAll('#mx-list .conf i')) el.style.width = el.dataset.w + '%';
-  $('#mx-hist').innerHTML = m.history.length ? m.history.map(h => `<div class="hist ${h.undone_at ? 'undone' : ''}">
-    <span class="d">${esc(h.at.slice(0, 16).replace('T', ' '))}</span>
-    <span class="st st-${h.verdict}">${h.verdict === 'same' ? 'aynı' : 'farklı'}</span>
-    ${h.actor === 'auto' ? `<span class="via-auto" title="${esc(h.batch || '')}">otomatik · ${esc(h.method_label || h.method || '')}${h.confidence != null ? ` · %${Math.round(h.confidence * 100)}` : ''}</span>` : ''}
-    <span class="grow">${esc(h.a.name)} <small>${esc(SRC[h.a.kind] || h.a.kind)}</small> ↔ ${esc(h.b.name)} <small>${esc(SRC[h.b.kind] || h.b.kind)}</small></span>
-    ${h.undone_at ? '<small>geri alındı</small>' : `<button data-undo="${h.id}">Geri al</button>`}</div>`).join('')
-    : '<div class="empty">Henüz karar yok.</div>';
-}
-
-function matchCard(c) {
-  const side = s => `<div class="side"><div class="nm"><span class="src">${esc(SRC[s.kind] || s.kind)}</span> ${esc(s.name)}</div>
-    <div class="meta">${totalsText(s.totals) || 'kayıt yok'}${s.first ? ` · ${s.first.slice(0, 7)} → ${s.last.slice(0, 7)}` : ''}</div>
-    ${s.group_size > 1 ? `<div class="meta">grup: ${esc(s.group)} (${s.group_size} kaynak)</div>` : ''}
-    <button class="link" data-person="${s.person}">aç</button></div>`;
-  const pair = esc(JSON.stringify({ a: c.a, b: c.b }));
-  let acts;
-  if (c.status === 'pending') acts = `<button class="ok" data-decide="same" data-pair='${pair}'>Aynı kişi</button>
-    <button class="bad" data-decide="different" data-pair='${pair}'>Farklı</button>`;
-  else if (c.status === 'auto' && !c.decision_id) acts = `<button class="bad" data-decide="different" data-pair='${pair}'>Ayır</button>`;
-  else if (c.status === 'blocked') acts = '';
-  else acts = `<button data-undo="${c.decision_id}">Geri al</button>`;
-  const why = c.decided_by === 'auto' && c.auto_method_label
-    ? `<div><small class="via-auto">otomatik: ${esc(c.auto_method_label)} · %${Math.round((c.auto_confidence || 0) * 100)}</small></div>` : '';
-  return `<div class="mcard">${side(c.a)}
-    <div class="mid"><div class="st st-${c.status}">${ST_LABEL[c.status] || c.status}</div>
-      <div>${esc(c.method_label)}</div><div class="conf"><i data-w="${Math.round(c.confidence * 100)}"></i></div>
-      <small>güven %${Math.round(c.confidence * 100)}${c.also.length ? ` · +${c.also.length} benzer öneri` : ''}</small>${why}</div>
-    ${side(c.b)}<div class="acts">${acts}</div></div>`;
-}
-
-$('#mx').addEventListener('click', async e => {
-  const t = e.target.closest('button');
-  if (!t) return;
-  if (t.dataset.st) { mxStatus = t.dataset.st; return loadMatches(); }
-  if (t.dataset.person) { return openPerson(+t.dataset.person); }
-  if (t.dataset.undo) { await post(`/api/decision/${t.dataset.undo}/undo`, {}); return afterDecision(null); }
-  if (t.dataset.decide) {
-    const p = JSON.parse(t.dataset.pair);
-    t.disabled = true;
-    await post('/api/decision', { a: p.a, b: p.b, verdict: t.dataset.decide });
-    return afterDecision(null);
-  }
-});
-
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
   tl: 'Timeline', records: 'Search', notes: 'Brain', mail: 'Mail',
-  career: 'Career', fitness: 'Fitness', health: 'Health', connections: 'Connections', mx: 'Matches',
+  career: 'Career', fitness: 'Fitness', health: 'Health', connections: 'Connections', people: 'People',
 };
 const tabTitle = tab => window.I18N ? I18N.t('nav.' + tab) : (TAB_TITLES[tab] || 'Defter');
 const FITNESS_SUBTABS = ['nutrition', 'body', 'protocol'];
@@ -1249,7 +1192,8 @@ let activeHealthSubtab = (() => {
   } catch {}
   return 'conditions';
 })();
-const HASH_TABS = new Set(['#records', '#notes', '#mail', '#career', '#fitness', '#health', '#connections', '#mx']);
+const HASH_TABS = new Set(['#records', '#notes', '#mail', '#career', '#fitness', '#health', '#connections', '#people']);
+const PEOPLE_HASH = /^#people\/(k[0-9a-f]{12})$/;  // '#mx' is the old Matches address
 const FITNESS_HASH = /^#fitness\/(nutrition|body|protocol)$/;
 const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
 const CAREER_HASH = /^#career\/(path|applications|education)$/;
@@ -1259,6 +1203,7 @@ const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 
 function tabFromHash(hash) {
+  if (hash === '#mx' || PEOPLE_HASH.test(hash)) return 'people';
   if (hash === '#macros' || hash === '#health/protocol' || FITNESS_HASH.test(hash)) return 'fitness';
   if (hash === '#bp' || HEALTH_HASH.test(hash) || LEGACY_HEALTH_HASH.test(hash)) return 'health';
   if (CAREER_HASH.test(hash)) return 'career';
@@ -1354,6 +1299,7 @@ if ($('#menu-close')) $('#menu-close').addEventListener('click', () => setMenuOp
 if ($('#sidebar-backdrop')) $('#sidebar-backdrop').addEventListener('click', () => setMenuOpen(false));
 
 function setTab(tab) {
+  if (tab === 'mx') { history.replaceState(null, '', '#mx'); tab = 'people'; }
   activeTab = tab;
   for (const b of document.querySelectorAll('.tabs button')) {
     const active = b.dataset.tab === tab;
@@ -1362,7 +1308,7 @@ function setTab(tab) {
     else b.removeAttribute('aria-current');
   }
   $('#tl').hidden = tab !== 'tl';
-  $('#mx').hidden = tab !== 'mx';
+  $('#people').hidden = tab !== 'people';
   $('#records').hidden = tab !== 'records';
   $('#notes').hidden = tab !== 'notes';
   $('#mail').hidden = tab !== 'mail';
@@ -1402,11 +1348,11 @@ function setTab(tab) {
   } else if (tab === 'connections') {
     history.replaceState(null, '', '#connections');
     loadConnections();
-  } else if (tab === 'mx') {
-    history.replaceState(null, '', '#mx');
+  } else if (tab === 'people') {
+    if (location.hash !== '#mx' && !PEOPLE_HASH.test(location.hash)) history.replaceState(null, '', '#people');
   }
   closePanel(); S.selected = null;
-  if (tab === 'mx') loadMatches();
+  if (tab === 'people') loadPeople();
   if (tab === 'tl') showTimeline();
   document.dispatchEvent(new CustomEvent('defter:tab', { detail: tab }));
 }
@@ -1414,6 +1360,7 @@ for (const b of document.querySelectorAll('.tabs button')) {
   b.onclick = () => {
     if (b.dataset.tab === 'fitness') history.replaceState(null, '', '#fitness');
     if (b.dataset.tab === 'health') history.replaceState(null, '', '#health');
+    if (b.dataset.tab === 'people') history.replaceState(null, '', '#people');
     setTab(b.dataset.tab);
     if (b.dataset.tab === 'records' && $('#record-detail').hidden) $('#record-form input[type="search"]').focus();
   };
