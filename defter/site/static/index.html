@@ -172,6 +172,8 @@
           <button type="button" role="tab" data-brain-mode="notes" class="on" aria-selected="true" data-i18n="notes.tab.notes">Notes</button>
           <button type="button" role="tab" data-brain-mode="distillations" aria-selected="false" data-i18n="notes.tab.distillations">Distillations</button>
           <button type="button" role="tab" data-brain-mode="conversations" aria-selected="false" data-i18n="notes.tab.conversations">Conversations</button>
+          <button type="button" role="tab" data-brain-check="corrections" aria-selected="false" data-i18n="checks.tab.corrections">Corrections</button>
+          <button type="button" role="tab" data-brain-check="decisions" aria-selected="false" data-i18n="checks.tab.decisions">Decisions</button>
         </div>
       </div>
       <form id="notes-form" role="search">
@@ -250,6 +252,7 @@
         <div id="notes-body" class="reader-body"></div>
       </aside>
     </div>
+    <div id="brain-checks" class="brain-checks" hidden></div>
   </section>
 
   <section id="mail" class="view" hidden aria-labelledby="mail-title">
@@ -674,6 +677,7 @@
 <script src="/static/i18n-sources.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/records.js"></script>
+<script src="/static/brain-checks.js"></script>
 <script src="/static/mail.js"></script>
 <script src="/static/activities.js"></script>
 <script src="/static/macros.js"></script>

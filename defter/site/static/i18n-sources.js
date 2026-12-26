@@ -39,9 +39,9 @@ I18N.extend({
     'kind.workout': 'activities',
 
     'tl.lane.music': 'Music',
-    'tl.unit.music': 'plays',
+    'tl.unit.music': '{n} plays',
     'tl.lane.workout': 'Workout',
-    'tl.unit.workout': 'activities',
+    'tl.unit.workout': '{n} activities',
     'tl.kind.workout': 'Workout',
   },
   tr: {
@@ -81,9 +81,9 @@ I18N.extend({
     'kind.workout': 'aktivite',
 
     'tl.lane.music': 'Müzik',
-    'tl.unit.music': 'dinleme',
+    'tl.unit.music': '{n} dinleme',
     'tl.lane.workout': 'Spor',
-    'tl.unit.workout': 'aktivite',
+    'tl.unit.workout': '{n} aktivite',
     'tl.kind.workout': 'Spor',
   },
 });

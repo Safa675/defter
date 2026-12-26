@@ -1243,6 +1243,7 @@ const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
 const CAREER_HASH = /^#career\/(path|applications|education)$/;
 const LEGACY_HEALTH_HASH = /^#fitness\/(health|bp)$/;
 const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
+const BRAIN_CHECK_HASH = /^#notes\/(corrections|decisions)$/;
 const RECORD_HASH = /^#(records|notes)\/(\d+)\/([a-f0-9]{24})$/;
 const TIMELINE_HASH = /^#(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/;
 
@@ -1251,7 +1252,7 @@ function tabFromHash(hash) {
   if (hash === '#macros' || hash === '#health/protocol' || FITNESS_HASH.test(hash)) return 'fitness';
   if (hash === '#bp' || HEALTH_HASH.test(hash) || LEGACY_HEALTH_HASH.test(hash)) return 'health';
   if (CAREER_HASH.test(hash)) return 'career';
-  if (BRAIN_HASH.test(hash)) return 'notes';
+  if (BRAIN_HASH.test(hash) || BRAIN_CHECK_HASH.test(hash)) return 'notes';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
   return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'tl');
 }
@@ -1367,7 +1368,8 @@ function setTab(tab) {
   if (tab === 'records') {
     if (location.hash.match(RECORD_HASH)?.[1] !== tab) history.replaceState(null, '', '#records');
   } else if (tab === 'notes') {
-    if (location.hash.match(RECORD_HASH)?.[1] !== 'notes' && !BRAIN_HASH.test(location.hash)) {
+    if (location.hash.match(RECORD_HASH)?.[1] !== 'notes' && !BRAIN_HASH.test(location.hash) &&
+        !BRAIN_CHECK_HASH.test(location.hash)) {
       history.replaceState(null, '', '#notes');
     }
   } else if (tab === 'mail') {

@@ -224,7 +224,7 @@ function setupRecordView(tab, prefix) {
   function syncBrainControls() {
     if (!browsingNotes) return;
     for (const btn of modeButtons) {
-      const on = btn.dataset.brainMode === brainMode;
+      const on = btn.dataset.brainMode === brainMode && !BRAIN_CHECK_HASH.test(location.hash);
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', String(on));
     }
@@ -249,7 +249,8 @@ function setupRecordView(tab, prefix) {
     brainMode = target;
     try { localStorage.setItem(BRAIN_MODE_KEY, target); } catch {}
     syncBrainControls();
-    if (updateHash && !preserveDetail && location.hash.match(RECORD_HASH)?.[1] !== 'notes') {
+    if (updateHash && !preserveDetail && location.hash.match(RECORD_HASH)?.[1] !== 'notes' &&
+        !BRAIN_CHECK_HASH.test(location.hash)) {
       const next = modeHash(target);
       if (location.hash !== next) history.replaceState(null, '', next);
     }
@@ -597,12 +598,13 @@ function setupRecordView(tab, prefix) {
       const modeChanged = targetMode !== brainMode;
       if (modeChanged || !searchParams) {
         setBrainMode(targetMode, { updateHash: !linked, preserveDetail: linked, runSearch: true });
-      } else if (!linked) {
+      } else if (!linked && !BRAIN_CHECK_HASH.test(location.hash)) {
         const next = modeHash(brainMode);
         if (location.hash !== next) history.replaceState(null, '', next);
       }
     }
   });
+  document.addEventListener('defter:brain-check', syncBrainControls);
   document.addEventListener('DOMContentLoaded', openLinkedRecord);
   window.addEventListener('hashchange', openLinkedRecord);
   window.addEventListener('defter:lang', () => {
