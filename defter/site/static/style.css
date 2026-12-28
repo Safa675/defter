@@ -1123,8 +1123,20 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .progress-block > p { margin: 0 0 9px; font-size: 13px; }
 .progress-table td small { font-size: 11px; }
 .progress-table td:first-child, .progress-table td:last-child { text-align: left; }
-.progress-spark { display: block; width: 84px; height: 20px; margin-left: auto; }
-.progress-spark polyline { fill: none; stroke: var(--calendar); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.progress-block h4 { margin: 0; font-size: 15px; font-weight: 620; }
+#progress-lift-others h4 { margin: 18px 0 8px; }
+.progress-lift-chart svg { touch-action: pan-y; }
+.progress-lift-chart svg .progress-lift-label { fill: var(--text); font-weight: 600; }
+.progress-lift-dashed { stroke-dasharray: 4 4; }
+.progress-lift-chart .progress-lift-on { stroke: var(--text); stroke-width: 3; }
+.progress-lift-readout { min-height: 3em; margin: 0; font-size: 12px; line-height: 1.5; }
+.progress-lift-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
+.progress-lift-tiles li { display: flex; flex-direction: column; gap: 2px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg2); }
+.progress-lift-tiles span { font-size: 13px; }
+.progress-lift-tiles strong { font-size: 17px; font-weight: 640; font-variant-numeric: tabular-nums; }
+.progress-lift-tiles small { color: var(--muted); font-size: 12px; }
+.progress-lift-table td:nth-child(2) { text-align: left; }
+.progress-lift-table td:nth-child(3), .progress-lift-table td:nth-child(4) { white-space: nowrap; }
 .progress-estimate { padding: 11px 13px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg2); }
 .progress-estimate header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .progress-estimate-value { margin: 4px 0 0; font-size: 21px; font-weight: 640; font-variant-numeric: tabular-nums; }

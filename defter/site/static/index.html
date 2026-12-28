@@ -470,20 +470,27 @@
             </section>
             <section id="progress-lifts-block" class="progress-block" hidden aria-labelledby="progress-lifts-title">
               <h3 id="progress-lifts-title" data-i18n="prog.strength">Strength</h3>
-              <p class="muted" data-i18n="prog.strength_note">Estimated 1RM (Epley) from the day’s best working set; sets over 12 reps are excluded.</p>
-              <div class="macro-table-wrap">
-                <table class="macro-table progress-table">
-                  <thead><tr>
-                    <th scope="col" data-i18n="prog.col.lift">Lift</th>
-                    <th scope="col" data-i18n="prog.col.first">First</th>
-                    <th scope="col" data-i18n="prog.col.best">Best</th>
-                    <th scope="col" data-i18n="prog.col.latest">Latest</th>
-                    <th scope="col" data-i18n="prog.col.change">Change</th>
-                    <th scope="col" data-i18n="prog.col.trend">Trend</th>
-                  </tr></thead>
-                  <tbody id="progress-lifts"></tbody>
-                </table>
+              <p class="muted" data-i18n="prog.strength_note">Solid dots are single reps. Hollow dots are a different variation or a 1RM estimated from a longer set (Epley). A dashed line means the two points are not directly comparable.</p>
+              <div id="progress-lift-charts" class="macro-charts"></div>
+              <div id="progress-lift-others" hidden>
+                <h4 data-i18n="prog.lift_others">Other records</h4>
+                <ul id="progress-lift-tiles" class="progress-lift-tiles"></ul>
               </div>
+              <details class="macro-body-history">
+                <summary id="progress-lift-history"></summary>
+                <div class="macro-table-wrap">
+                  <table class="macro-table macro-body-table progress-lift-table">
+                    <thead><tr>
+                      <th scope="col" data-i18n="body.col.day">Date</th>
+                      <th scope="col" data-i18n="prog.col.lift">Lift</th>
+                      <th scope="col" data-i18n="prog.col.set">Set</th>
+                      <th scope="col" data-i18n="prog.col.e1rm">Est. 1RM</th>
+                      <th scope="col" data-i18n="body.col.note">Note</th>
+                    </tr></thead>
+                    <tbody id="progress-lifts"></tbody>
+                  </table>
+                </div>
+              </details>
             </section>
             <section id="progress-tape-block" class="progress-block" hidden aria-labelledby="progress-tape-title">
               <h3 id="progress-tape-title" data-i18n="prog.tape">Tape Measurements</h3>

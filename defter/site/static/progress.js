@@ -38,27 +38,104 @@ const loadProgress = (() => {
     }).join('');
   }
 
-  function spark(points) {
-    if (points.length < 2) return '';
-    const values = points.map(point => point.e1rm_kg);
-    const low = Math.min(...values), high = Math.max(...values);
-    const first = toT(points[0].date), last = toT(points.at(-1).date);
-    const x = point => 100 * (toT(point.date) - first) / ((last - first) || 1);
-    const y = point => 18 - 16 * (point.e1rm_kg - low) / ((high - low) || 1);
-    return `<svg class="progress-spark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">
-      <polyline points="${points.map(point => x(point) + ',' + y(point)).join(' ')}"/></svg>`;
+  // "Incline bench (~15°)" is a variation of "Incline bench": same chart, marked as not like-for-like.
+  const liftFamily = name => name.replace(/\s*\([^)]*\)$/, '');
+  const liftSet = row => `${format(row.weight_kg, 'kg')} × ${row.reps}`;
+  const isBodyweight = row => /vücut ağırlığı|bodyweight/i.test(row.lift);
+  // A solid point is a single rep of the main variation. Anything else is an estimate or a variation.
+  const isSoft = row => row.reps > 1 || row.lift !== liftFamily(row.lift);
+
+  function liftFamilies(sets) {
+    const families = new Map();
+    for (const row of sets) {
+      const name = liftFamily(row.lift);
+      if (!families.has(name)) families.set(name, new Map());
+      const days = families.get(name), kept = days.get(row.date);
+      const score = isBodyweight(row) ? 'reps' : 'e1rm_kg';
+      if (!kept || (row[score] ?? 0) > (kept[score] ?? 0)) days.set(row.date, row);
+    }
+    return [...families].map(([name, days]) => ({ name, rows: [...days.values()] }));
   }
 
-  function lifts(list) {
-    $('#progress-lifts-block').hidden = !list.length;
-    $('#progress-lifts').innerHTML = list.map(row => `<tr>
-      <td>${esc(row.lift)}</td>
-      <td>${format(row.first.e1rm_kg, 'kg')}</td>
-      <td>${format(row.best.e1rm_kg, 'kg')}</td>
-      <td>${format(row.latest.e1rm_kg, 'kg')}<br><small class="muted">${fmtD(row.latest.date)}</small></td>
-      <td>${row.points.length > 1 ? signed(row.change_kg, 'kg') : '—'}</td>
-      <td>${spark(row.points)}</td>
-    </tr>`).join('');
+  function liftReadout(row) {
+    const estimate = row.reps > 1 ? ` ≈ ${format(row.e1rm_kg, 'kg')} ${tr('prog.one_rm')}` : '';
+    return [`${fmtD(row.date)}: ${liftSet(row)}${estimate}`, row.lift === liftFamily(row.lift) ? '' : row.lift, row.note]
+      .filter(Boolean).join(' · ');
+  }
+
+  function liftChart({ name, rows }, index, start, end) {
+    const values = rows.map(row => row.e1rm_kg);
+    const low = Math.min(...values), high = Math.max(...values), pad = Math.max(2, (high - low) * 0.25);
+    const min = Math.floor(low - pad), max = Math.ceil(high + pad);
+    const left = 42, right = 454, top = 12, bottom = 126;
+    const x = row => left + (toT(row.date) - start) / ((end - start) || 1) * (right - left);
+    const y = value => bottom - (bottom - top) * (value - min) / (max - min);
+    const grid = [min, Math.round((min + max) / 2), max].map(value => `<line class="macro-grid" x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}"/>
+      <text x="${left - 7}" y="${y(value) + 4}" text-anchor="end">${I18N.fmtNum(value, 0)}</text>`).join('');
+
+    // Soft points between two real singles stand alone, so an estimate never bends the tested line.
+    const firstHard = rows.findIndex(row => !isSoft(row)), lastHard = rows.findLastIndex(row => !isSoft(row));
+    const joined = rows.filter((row, i) => !isSoft(row) || firstHard < 0 || i < firstHard || i > lastHard);
+    const lines = joined.slice(1).map((row, i) => {
+      const from = joined[i], dashed = isSoft(from) || isSoft(row);
+      return `<line class="macro-series${dashed ? ' progress-lift-dashed' : ''}" x1="${x(from)}" y1="${y(from.e1rm_kg)}" x2="${x(row)}" y2="${y(row.e1rm_kg)}"/>`;
+    }).join('');
+    const dots = rows.map((row, i) => `<circle data-lift-point="${i}" cx="${x(row)}" cy="${y(row.e1rm_kg)}" r="4"${isSoft(row) ? ' class="macro-open-dot"' : ''}/>`).join('');
+    const first = rows[0], latest = rows.at(-1);
+    const label = (row, anchor) => `<text class="progress-lift-label" x="${x(row)}" y="${y(row.e1rm_kg) - 9}" text-anchor="${anchor}">${I18N.fmtNum(row.e1rm_kg, 1)}</text>`;
+    const change = first.lift === latest.lift ? ` <small>(${signed(latest.e1rm_kg - first.e1rm_kg, 'kg')})</small>` : '';
+    return `<section class="macro-chart progress-lift-chart" data-lift-chart="${index}">
+      <div class="macro-chart-head"><h4>${esc(name)}</h4><span>${tr('body.latest')} (${I18N.fmtShortDate(toT(latest.date))}) <strong>${format(latest.e1rm_kg, 'kg')}</strong>${change}</span></div>
+      <svg viewBox="0 0 470 155" role="img" aria-label="${esc(`${name}: ${rows.map(row => `${fmtD(row.date)} ${format(row.e1rm_kg, 'kg')}`).join(', ')}`)}">
+        ${grid}${lines}${dots}${label(first, x(first) < 80 ? 'start' : 'middle')}${label(latest, x(latest) > 420 ? 'end' : 'middle')}
+        <text x="${left}" y="147">${I18N.fmtShortDate(start)}</text><text x="${right}" y="147" text-anchor="end">${I18N.fmtShortDate(end)}</text>
+      </svg>
+      <p class="progress-lift-readout muted">${esc(liftReadout(latest))}</p>
+    </section>`;
+  }
+
+  function liftTile({ name, rows }) {
+    const best = rows.reduce((top, row) => (isBodyweight(row) ? row.reps > top.reps : row.e1rm_kg > top.e1rm_kg) ? row : top);
+    const value = isBodyweight(best) ? tr('prog.reps', { n: best.reps }) : liftSet(best);
+    return `<li><span>${esc(isBodyweight(best) ? name : best.lift)}</span><strong>${value}</strong>
+      <small>${fmtD(best.date)}${best.note ? ' · ' + esc(best.note) : ''}</small></li>`;
+  }
+
+  let charted = [];
+  function lifts(sets) {
+    $('#progress-lifts-block').hidden = !sets.length;
+    if (!sets.length) return;
+    const families = liftFamilies(sets);
+    const plotted = ({ rows }) => rows.length > 1 && rows.every(row => row.e1rm_kg != null && !isBodyweight(row));
+    charted = families.filter(plotted).sort((a, b) => b.rows.length - a.rows.length || a.name.localeCompare(b.name));
+    const times = charted.flatMap(({ rows }) => rows.map(row => toT(row.date)));
+    const start = Math.min(...times), end = Math.max(...times);
+    $('#progress-lift-charts').innerHTML = charted.map((family, i) => liftChart(family, i, start, end)).join('');
+    const tiles = families.filter(family => !plotted(family));
+    $('#progress-lift-others').hidden = !tiles.length;
+    $('#progress-lift-tiles').innerHTML = tiles.map(liftTile).join('');
+    $('#progress-lift-history').textContent = tr('prog.lift_history', { n: sets.length });
+    $('#progress-lifts').innerHTML = sets.slice().reverse().map(row => `<tr>
+      <th scope="row">${fmtD(row.date)}</th><td>${esc(row.lift)}</td><td>${liftSet(row)}</td>
+      <td>${isBodyweight(row) ? '—' : format(row.e1rm_kg, 'kg')}</td>
+      <td class="macro-body-note">${esc(row.note)}</td></tr>`).join('');
+  }
+
+  // The nearest record follows the pointer; leaving the chart returns to the latest one.
+  function pointLift(event) {
+    const section = event.target.closest('[data-lift-chart]');
+    if (!section) return;
+    const { rows } = charted[+section.dataset.liftChart];
+    const dots = [...section.querySelectorAll('[data-lift-point]')];
+    const leaving = event.type === 'pointerout';
+    if (leaving && section.contains(event.relatedTarget)) return;
+    const distance = dot => {
+      const box = dot.getBoundingClientRect();
+      return Math.hypot(box.x + box.width / 2 - event.clientX, box.y + box.height / 2 - event.clientY);
+    };
+    const near = leaving ? dots.at(-1) : dots.reduce((best, dot) => distance(dot) < distance(best) ? dot : best);
+    dots.forEach(dot => dot.classList.toggle('progress-lift-on', !leaving && dot === near));
+    section.querySelector('.progress-lift-readout').textContent = liftReadout(rows[+near.dataset.liftPoint]);
   }
 
   function tape(list) {
@@ -120,14 +197,14 @@ const loadProgress = (() => {
   function render(preservePhotos = false) {
     if (!cache) return;
     checkins = cache.checkins;
-    if (!checkins.length && !cache.lifts.length && !cache.estimates.length) {
+    if (!checkins.length && !cache.sets.length && !cache.estimates.length) {
       content.hidden = true;
       status.hidden = false;
       status.textContent = tr('prog.empty');
       return;
     }
     estimates(cache.estimates);
-    lifts(cache.lifts);
+    lifts(cache.sets);
     tape(checkins);
     photos(checkins, preservePhotos);
     content.hidden = false;
@@ -152,6 +229,7 @@ const loadProgress = (() => {
     }
   }
 
+  for (const type of ['pointermove', 'pointerdown', 'pointerout']) $('#progress-lift-charts').addEventListener(type, pointLift);
   retry.addEventListener('click', load);
   before.addEventListener('change', compare);
   after.addEventListener('change', compare);

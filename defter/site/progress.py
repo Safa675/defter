@@ -4,6 +4,8 @@ Three ledgers live beside the other fitness files in the vault:
 
 * ``progress.csv``         one row per check-in day: optional photo file name and tape measures.
 * ``lifts.csv``            one row per working set worth tracking; a best estimated 1RM is derived.
+                           A suffix in parentheses marks a variation: ``Incline bench (~15°)`` is drawn on the
+                           ``Incline bench`` chart as not comparable. ``(vücut ağırlığı)`` is shown in reps.
 * ``muscle-estimates.csv`` hand-written estimates of lean-mass change with an explicit range.
 
 An estimate is never a measurement: it keeps its range, its method and whether the range excludes zero,
