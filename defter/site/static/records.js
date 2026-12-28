@@ -12,6 +12,9 @@ function setupRecordView(tab, prefix) {
   const body = get('body');
   const close = get('close');
   const readerLabel = browsingNotes ? $('#notes-reader-label') : null;
+  const editBtn = browsingNotes ? $('#notes-edit') : null;
+  const pinBtn = browsingNotes ? $('#notes-pin') : null;
+  const newBtn = browsingNotes ? $('#notes-new') : null;
   const columns = $('.record-columns', $(hash));
   const list = $('.record-list', columns);
   const dates = $('.record-dates', form);
@@ -78,6 +81,8 @@ function setupRecordView(tab, prefix) {
   let lastOpenedRecord = null;
   let lastOpenedQuery = '';
   let lastOpenedOffset = null;
+  let currentItem = null;
+  let editState = null;
   let lastConvFacets = null;
   let lastNoteFacets = null;
 
@@ -144,7 +149,7 @@ function setupRecordView(tab, prefix) {
 
   function recordMeta(record) {
     return `<span class="record-meta">${label(record)}<time datetime="${esc(record.day)}">${esc(dateLabel(record))}</time>
-      ${record.pinned ? `<span>${esc(t('records.pinned'))}</span>` : ''}${record.archived ? `<span>${esc(t('records.archived'))}</span>` : ''}${noteTags(record)}${chatTags(record)}</span>`;
+      ${record.pinned ? `<span class="note-pinned-pill">${esc(t('records.pinned'))}</span>` : ''}${record.archived ? `<span>${esc(t('records.archived'))}</span>` : ''}${noteTags(record)}${chatTags(record)}</span>`;
   }
 
   // A distilled note links to the conversation it came from; a conversation lists the notes distilled from it.
@@ -302,8 +307,42 @@ function setupRecordView(tab, prefix) {
     if (noSpan) noSpan.textContent = `${t('notes.distilled.no')} (${count(noN)})`;
   }
 
+  function hasUnsavedEdits() {
+    if (!editState) return false;
+    const area = $('.note-editor-area', body);
+    const titleInput = $('.note-editor-title', body);
+    const pinInput = $('.note-editor-pin input', body);
+    if (editState.mode === 'new') {
+      return Boolean(titleInput?.value.trim() || area?.value.trim());
+    }
+    return (area && area.value !== editState.initialBody)
+      || (pinInput && pinInput.checked !== editState.initialPinned);
+  }
+
+  function syncNoteActions() {
+    if (!browsingNotes) return;
+    const canEdit = Boolean(currentItem?.editable && !editState && !detail.hidden);
+    if (editBtn) {
+      editBtn.hidden = !canEdit;
+      editBtn.disabled = false;
+      editBtn.textContent = t('notes.edit');
+    }
+    if (pinBtn) {
+      pinBtn.hidden = !canEdit;
+      pinBtn.disabled = false;
+      const pinned = Boolean(currentItem?.pinned);
+      pinBtn.classList.toggle('on', pinned);
+      pinBtn.textContent = pinned ? t('notes.unpin') : t('notes.pin');
+      pinBtn.setAttribute('aria-pressed', String(pinned));
+    }
+  }
+
   function hideDetail(restoreFocus = false) {
+    if (hasUnsavedEdits() && !window.confirm(t('notes.discard_confirm'))) return false;
     detailRequest?.abort();
+    editState = null;
+    currentItem = null;
+    syncNoteActions();
     detail.hidden = true;
     columns.classList.remove('with-detail');
     if (location.hash.match(RECORD_HASH)?.[1] === tab) history.replaceState(null, '', modeHash());
@@ -313,6 +352,7 @@ function setupRecordView(tab, prefix) {
     } else if (restoreFocus) form.elements.q.focus({ preventScroll: true });
     selected = null;
     lastOpenedRecord = null;
+    return true;
   }
 
   function addResult(record) {
@@ -326,6 +366,8 @@ function setupRecordView(tab, prefix) {
     link.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      if (hasUnsavedEdits() && !window.confirm(t('notes.discard_confirm'))) return;
+      editState = null;
       selected?.removeAttribute('aria-current');
       selected = link;
       selected.setAttribute('aria-current', 'true');
@@ -438,10 +480,337 @@ function setupRecordView(tab, prefix) {
     </label></li>`).join('')}</ul>`;
   }
 
+  async function postJson(path, payload) {
+    const r = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (r.status === 401) { location.href = '/login'; throw new Error('giriş'); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const err = new Error(data.error || String(r.status));
+      err.code = data.error || 'other';
+      err.status = r.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function saveErrorMessage(err) {
+    if (err?.code === 'changed') return t('notes.save_changed');
+    if (err?.code === 'busy') return t('notes.save_busy');
+    return t('notes.save_error');
+  }
+
+  function refreshListKeepingSelection() {
+    if (!browsingNotes || !searchParams) return;
+    const activeHash = currentItem ? `#notes/${currentItem.id}/${currentItem.key}` : selected?.hash || null;
+    startSearch({ preserveDetail: true }).then(() => {
+      if (!activeHash) return;
+      selected = [...results.children].find(link => link.hash === activeHash) || null;
+      selected?.setAttribute('aria-current', 'true');
+    });
+  }
+
+  function renderRecordDetail(item, record, query, { savedBanner = false } = {}) {
+    currentItem = item;
+    editState = null;
+    syncNoteActions();
+    if (readerLabel) {
+      const isChat = item.kind === 'brain_conversation' || item.kind === 'brain_session';
+      const isDist = item.kind === 'brain_note' && Boolean(item.note_origin || item.source_conversation);
+      readerLabel.textContent = isChat ? t('notes.detail.conversation')
+        : isDist ? t('notes.detail.distillation') : t('notes.detail');
+    }
+    const isMail = item.kind === 'email';
+    const isNote = typeof item.html === 'string';
+    const hasTurns = Array.isArray(item.turns) && item.turns.length > 0;
+    const checklist = item.items?.length && item.offset === 0 && item.next === null ? keepChecklist(item.items) : '';
+    const contentHtml = checklist
+      ? `<div class="record-text">${checklist}</div>`
+      : hasTurns
+        ? renderTurns(item.turns)
+        : `<div class="record-text${isNote ? ' record-markdown' : ''}">${isNote ? item.html : item.body.some(Boolean) ?
+          marked(item.body) : `<span class="record-byline">${esc(t('records.no_text'))}</span>`}</div>`;
+
+    body.innerHTML = `${savedBanner ? `<p class="note-saved-banner" role="status">${esc(t('notes.saved'))}</p>` : ''}
+      ${recordMeta(item)}
+      <h2>${esc(item.title || t('records.untitled'))}</h2>
+      ${sourceConversation(item)}${distilledNotes(item)}
+      ${isMail ? mailHeaders(item) : item.sender ? `<p class="record-byline">${esc(item.sender)}</p>` : ''}
+      ${item.labels?.length ? `<p class="record-byline">${esc(item.labels.join(' · '))}</p>` : ''}
+      ${isMail ? `<p class="record-extract-label">${esc(t('records.mail_excerpt'))}</p>` : ''}
+      ${contentHtml}
+      ${item.prev !== null || item.next !== null ? `<div class="record-pages">
+        <button type="button" data-record-prev ${item.prev === null ? 'disabled' : ''}>${esc(t('records.prev_chunk'))}</button>
+        <button type="button" data-record-next ${item.next === null ? 'disabled' : ''}>${esc(t('records.next_chunk'))}</button>
+        <small>${esc(t('records.chars_range', { start: count(item.offset + 1), end: count(item.end), total: count(item.total) }))}</small>
+      </div>` : ''}
+      ${item.original ? `<a class="keep-original" href="${esc(item.original)}" target="_blank" rel="noopener noreferrer">${esc(t('records.open_keep'))}</a>` : ''}
+      ${item.source || item.reference ? `<details class="record-provenance">
+        <summary>${esc(t('records.provenance'))}</summary>
+        ${item.source ? `<p class="record-source"><span>${esc(t('records.local_file'))}</span><code>${esc(item.source)}</code></p>` : ''}
+        ${item.reference ? `<p class="record-source"><span>${esc(t('records.defter_ref'))}</span><code>${esc(item.reference)}</code></p>` : ''}
+        ${item.imported_day ? `<p class="record-source"><span>${esc(t('records.imported_on'))}</span><time datetime="${esc(item.imported_day)}">${esc(fmtD(item.imported_day))}</time></p>` : ''}
+      </details>` : ''}`;
+    $('[data-record-prev]', body)?.addEventListener('click', () => openRecord(record, query, item.prev));
+    $('[data-record-next]', body)?.addEventListener('click', () => openRecord(record, query, item.next));
+    $('[data-linked-all]', body)?.addEventListener('click', () => document.dispatchEvent(new CustomEvent(
+      'defter:notes-conversation', { detail: { path: item.distilled_notes.path, title: item.title } })));
+    if (checklist) highlightNote($('.keep-checklist', body), item.body[1]);
+    if (isNote) {
+      const text = $('.record-markdown', body);
+      sanitizeMarkdownLinks(text);
+      highlightNote(text, item.body[1]);
+      if (item.editable && text) {
+        text.addEventListener('change', async event => {
+          const cb = event.target;
+          if (!(cb instanceof HTMLInputElement) || cb.type !== 'checkbox' || cb.dataset.taskIndex == null) return;
+          const idx = Number(cb.dataset.taskIndex);
+          const wanted = cb.checked;
+          cb.disabled = true;
+          try {
+            const fresh = await postJson('/api/notes/toggle-task', {
+              id: item.id, key: item.key, task_index: idx, checked: wanted,
+            });
+            lastOpenedRecord = { id: fresh.id, key: fresh.key };
+            renderRecordDetail(fresh, lastOpenedRecord, '', { savedBanner: false });
+            refreshListKeepingSelection();
+          } catch (err) {
+            cb.checked = !wanted;
+            cb.disabled = false;
+            const existing = $('.note-editor-error', body);
+            if (existing) existing.remove();
+            body.insertAdjacentHTML('afterbegin', `<p class="note-editor-error" role="alert">${esc(saveErrorMessage(err))}</p>`);
+          }
+        });
+      }
+    }
+    if (hasTurns) {
+      const turnsEl = $('.chat-turns', body);
+      sanitizeMarkdownLinks(turnsEl);
+      highlightNote(turnsEl, item.body[1]);
+    }
+    const match = $('mark', body);
+    if (match && match.getBoundingClientRect().bottom > detail.getBoundingClientRect().bottom - 24) {
+      detail.scrollTop += match.getBoundingClientRect().top - detail.getBoundingClientRect().top - 150;
+    }
+  }
+
+  async function enterEditMode() {
+    if (!currentItem?.editable) return;
+    editBtn.disabled = true;
+    if (pinBtn) pinBtn.disabled = true;
+    try {
+      const params = new URLSearchParams({ id: currentItem.id, key: currentItem.key });
+      const src = await api(`/api/notes/source?${params}`);
+      editState = {
+        mode: 'edit',
+        id: src.id,
+        key: src.key,
+        sha256: src.sha256,
+        initialBody: src.body,
+        initialPinned: Boolean(src.pinned),
+      };
+      syncNoteActions();
+      body.innerHTML = `<form class="note-editor">
+        <div class="note-editor-head">
+          <span class="note-editor-path">${esc(src.note_path)}.md</span>
+          <label class="note-editor-pin">
+            <input type="checkbox" name="pinned" ${src.pinned ? 'checked' : ''}>
+            <span>${esc(t('notes.pin_top'))}</span>
+          </label>
+        </div>
+        <textarea class="note-editor-area" name="body" aria-label="${esc(t('notes.body_label'))}"></textarea>
+        <div class="note-editor-foot">
+          <button type="submit" class="note-editor-save">${esc(t('notes.save'))}</button>
+          <button type="button" class="note-editor-cancel">${esc(t('notes.cancel'))}</button>
+          <span class="note-editor-hint">${esc(t('notes.shortcut_hint'))}</span>
+        </div>
+        <p class="note-editor-error" role="alert" hidden></p>
+      </form>`;
+      const edForm = $('.note-editor', body);
+      const area = $('.note-editor-area', edForm);
+      const pinBox = $('.note-editor-pin input', edForm);
+      const saveButton = $('.note-editor-save', edForm);
+      const cancelButton = $('.note-editor-cancel', edForm);
+      const errEl = $('.note-editor-error', edForm);
+      area.value = src.body;
+      area.focus();
+      area.setSelectionRange(area.value.length, area.value.length);
+
+      const cancelEdit = () => {
+        if (hasUnsavedEdits() && !window.confirm(t('notes.discard_confirm'))) return;
+        renderRecordDetail(currentItem, lastOpenedRecord || { id: currentItem.id, key: currentItem.key }, lastOpenedQuery);
+      };
+      cancelButton.addEventListener('click', cancelEdit);
+      area.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          edForm.requestSubmit();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelEdit();
+        }
+      });
+      edForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        errEl.hidden = true;
+        if (!area.value.trim()) {
+          errEl.textContent = t('notes.empty_error');
+          errEl.hidden = false;
+          return;
+        }
+        saveButton.disabled = true;
+        saveButton.textContent = t('notes.saving');
+        try {
+          const fresh = await postJson('/api/notes/save', {
+            id: editState.id,
+            key: editState.key,
+            body: area.value,
+            pinned: pinBox.checked,
+            sha256: editState.sha256,
+          });
+          lastOpenedRecord = { id: fresh.id, key: fresh.key };
+          renderRecordDetail(fresh, lastOpenedRecord, '', { savedBanner: true });
+          refreshListKeepingSelection();
+        } catch (err) {
+          saveButton.disabled = false;
+          saveButton.textContent = t('notes.save');
+          errEl.textContent = saveErrorMessage(err);
+          errEl.hidden = false;
+        }
+      });
+    } catch {
+      syncNoteActions();
+      const existing = $('.note-editor-error', body);
+      if (existing) existing.remove();
+      body.insertAdjacentHTML('afterbegin', `<p class="note-editor-error" role="alert">${esc(t('notes.load_edit_error'))}</p>`);
+    }
+  }
+
+  async function togglePinCurrent() {
+    if (!currentItem?.editable) return;
+    pinBtn.disabled = true;
+    if (editBtn) editBtn.disabled = true;
+    try {
+      const params = new URLSearchParams({ id: currentItem.id, key: currentItem.key });
+      const src = await api(`/api/notes/source?${params}`);
+      const fresh = await postJson('/api/notes/save', {
+        id: src.id,
+        key: src.key,
+        body: src.body,
+        pinned: !src.pinned,
+        sha256: src.sha256,
+      });
+      lastOpenedRecord = { id: fresh.id, key: fresh.key };
+      renderRecordDetail(fresh, lastOpenedRecord, '', { savedBanner: true });
+      refreshListKeepingSelection();
+    } catch (err) {
+      syncNoteActions();
+      const existing = $('.note-editor-error', body);
+      if (existing) existing.remove();
+      body.insertAdjacentHTML('afterbegin', `<p class="note-editor-error" role="alert">${esc(saveErrorMessage(err))}</p>`);
+    }
+  }
+
+  function enterNewNoteMode() {
+    if (hasUnsavedEdits() && !window.confirm(t('notes.discard_confirm'))) return;
+    detailRequest?.abort();
+    selected?.removeAttribute('aria-current');
+    selected = null;
+    currentItem = null;
+    editState = { mode: 'new', initialBody: '', initialPinned: false };
+    detail.hidden = false;
+    columns.classList.add('with-detail');
+    if (readerLabel) readerLabel.textContent = t('notes.detail.new');
+    syncNoteActions();
+    detail.scrollTop = 0;
+    body.innerHTML = `<form class="note-editor">
+      <div class="note-editor-head">
+        <span class="note-editor-path">personal/lists/…</span>
+        <label class="note-editor-pin">
+          <input type="checkbox" name="pinned">
+          <span>${esc(t('notes.pin_top'))}</span>
+        </label>
+      </div>
+      <label class="note-editor-field">
+        <span>${esc(t('notes.title_label'))}</span>
+        <input class="note-editor-title" name="title" type="text" maxlength="160" placeholder="${esc(t('notes.title_placeholder'))}" required>
+      </label>
+      <label class="note-editor-field">
+        <span>${esc(t('notes.body_label'))}</span>
+        <textarea class="note-editor-area" name="body" placeholder="${esc(t('notes.body_placeholder'))}"></textarea>
+      </label>
+      <div class="note-editor-foot">
+        <button type="submit" class="note-editor-save">${esc(t('notes.create'))}</button>
+        <button type="button" class="note-editor-cancel">${esc(t('notes.cancel'))}</button>
+        <span class="note-editor-hint">${esc(t('notes.shortcut_hint'))}</span>
+      </div>
+      <p class="note-editor-error" role="alert" hidden></p>
+    </form>`;
+    const edForm = $('.note-editor', body);
+    const titleInput = $('.note-editor-title', edForm);
+    const area = $('.note-editor-area', edForm);
+    const pinBox = $('.note-editor-pin input', edForm);
+    const saveButton = $('.note-editor-save', edForm);
+    const cancelButton = $('.note-editor-cancel', edForm);
+    const errEl = $('.note-editor-error', edForm);
+    titleInput.focus();
+
+    cancelButton.addEventListener('click', () => hideDetail(true));
+    edForm.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        edForm.requestSubmit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        hideDetail(true);
+      }
+    });
+    edForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      errEl.hidden = true;
+      const title = titleInput.value.trim();
+      if (!title) {
+        errEl.textContent = t('notes.title_required');
+        errEl.hidden = false;
+        titleInput.focus();
+        return;
+      }
+      saveButton.disabled = true;
+      saveButton.textContent = t('notes.creating');
+      try {
+        const created = await postJson('/api/notes/create', {
+          title,
+          body: area.value,
+          folder: 'personal/lists',
+          pinned: pinBox.checked,
+        });
+        lastOpenedRecord = { id: created.id, key: created.key };
+        history.replaceState(null, '', `#notes/${created.id}/${created.key}`);
+        renderRecordDetail(created, lastOpenedRecord, '', { savedBanner: true });
+        refreshListKeepingSelection();
+      } catch (err) {
+        saveButton.disabled = false;
+        saveButton.textContent = t('notes.create');
+        errEl.textContent = saveErrorMessage(err);
+        errEl.hidden = false;
+      }
+    });
+  }
+
   async function openRecord(record, query = '', offset = null) {
     lastOpenedRecord = record;
     lastOpenedQuery = query;
     lastOpenedOffset = offset;
+    editState = null;
+    currentItem = null;
+    syncNoteActions();
     detailRequest?.abort();
     const request = detailRequest = new AbortController();
     const params = new URLSearchParams({ key: record.key, q: query });
@@ -454,61 +823,7 @@ function setupRecordView(tab, prefix) {
     try {
       const item = await api(`/api/records/${record.id}?${params}`, { signal: request.signal });
       if (request.signal.aborted) return;
-      if (readerLabel) {
-        const isChat = item.kind === 'brain_conversation' || item.kind === 'brain_session';
-        const isDist = item.kind === 'brain_note' && Boolean(item.note_origin || item.source_conversation);
-        readerLabel.textContent = isChat ? t('notes.detail.conversation')
-          : isDist ? t('notes.detail.distillation') : t('notes.detail');
-      }
-      const isMail = item.kind === 'email';
-      const isNote = typeof item.html === 'string';
-      const hasTurns = Array.isArray(item.turns) && item.turns.length > 0;
-      const checklist = item.items?.length && item.offset === 0 && item.next === null ? keepChecklist(item.items) : '';
-      const contentHtml = checklist
-        ? `<div class="record-text">${checklist}</div>`
-        : hasTurns
-          ? renderTurns(item.turns)
-          : `<div class="record-text${isNote ? ' record-markdown' : ''}">${isNote ? item.html : item.body.some(Boolean) ?
-            marked(item.body) : `<span class="record-byline">${esc(t('records.no_text'))}</span>`}</div>`;
-
-      body.innerHTML = `${recordMeta(item)}
-        <h2>${esc(item.title || t('records.untitled'))}</h2>
-        ${sourceConversation(item)}${distilledNotes(item)}
-        ${isMail ? mailHeaders(item) : item.sender ? `<p class="record-byline">${esc(item.sender)}</p>` : ''}
-        ${item.labels?.length ? `<p class="record-byline">${esc(item.labels.join(' · '))}</p>` : ''}
-        ${isMail ? `<p class="record-extract-label">${esc(t('records.mail_excerpt'))}</p>` : ''}
-        ${contentHtml}
-        ${item.prev !== null || item.next !== null ? `<div class="record-pages">
-          <button type="button" data-record-prev ${item.prev === null ? 'disabled' : ''}>${esc(t('records.prev_chunk'))}</button>
-          <button type="button" data-record-next ${item.next === null ? 'disabled' : ''}>${esc(t('records.next_chunk'))}</button>
-          <small>${esc(t('records.chars_range', { start: count(item.offset + 1), end: count(item.end), total: count(item.total) }))}</small>
-        </div>` : ''}
-        ${item.original ? `<a class="keep-original" href="${esc(item.original)}" target="_blank" rel="noopener noreferrer">${esc(t('records.open_keep'))}</a>` : ''}
-        ${item.source || item.reference ? `<details class="record-provenance">
-          <summary>${esc(t('records.provenance'))}</summary>
-          ${item.source ? `<p class="record-source"><span>${esc(t('records.local_file'))}</span><code>${esc(item.source)}</code></p>` : ''}
-          ${item.reference ? `<p class="record-source"><span>${esc(t('records.defter_ref'))}</span><code>${esc(item.reference)}</code></p>` : ''}
-          ${item.imported_day ? `<p class="record-source"><span>${esc(t('records.imported_on'))}</span><time datetime="${esc(item.imported_day)}">${esc(fmtD(item.imported_day))}</time></p>` : ''}
-        </details>` : ''}`;
-      $('[data-record-prev]', body)?.addEventListener('click', () => openRecord(record, query, item.prev));
-      $('[data-record-next]', body)?.addEventListener('click', () => openRecord(record, query, item.next));
-      $('[data-linked-all]', body)?.addEventListener('click', () => document.dispatchEvent(new CustomEvent(
-        'defter:notes-conversation', { detail: { path: item.distilled_notes.path, title: item.title } })));
-      if (checklist) highlightNote($('.keep-checklist', body), item.body[1]);
-      if (isNote) {
-        const text = $('.record-markdown', body);
-        sanitizeMarkdownLinks(text);
-        highlightNote(text, item.body[1]);
-      }
-      if (hasTurns) {
-        const turnsEl = $('.chat-turns', body);
-        sanitizeMarkdownLinks(turnsEl);
-        highlightNote(turnsEl, item.body[1]);
-      }
-      const match = $('mark', body);
-      if (match && match.getBoundingClientRect().bottom > detail.getBoundingClientRect().bottom - 24) {
-        detail.scrollTop += match.getBoundingClientRect().top - detail.getBoundingClientRect().top - 150;
-      }
+      renderRecordDetail(item, record, query);
     } catch (error) {
       if (!request.signal.aborted) body.textContent = t('records.open_error');
     }
@@ -521,7 +836,7 @@ function setupRecordView(tab, prefix) {
 
   function startSearch({ preserveDetail = false } = {}) {
     searchRequest?.abort();
-    if (!preserveDetail) hideDetail();
+    if (!preserveDetail && !hideDetail()) return Promise.resolve();
     syncBrainControls();
     searchParams = new URLSearchParams(new FormData(form));
     results.replaceChildren();
@@ -531,21 +846,19 @@ function setupRecordView(tab, prefix) {
     more.hidden = true;
     if (!browsingNotes && !searchParams.get('q').trim()) {
       status.textContent = t('records.enter_query');
-      return;
+      return Promise.resolve();
     }
     if (searchParams.get('from') && searchParams.get('to') &&
         searchParams.get('from') > searchParams.get('to')) {
       status.textContent = t('records.invalid_dates');
-      return;
+      return Promise.resolve();
     }
     if (dates) dates.open = false;
-    loadResults(0);
+    return loadResults(0);
   }
 
   form.addEventListener('change', event => {
     if (browsingNotes && brainMode === 'notes' && event.target.name === 'view') {
-      const mode = form.elements.view.value;
-      form.elements.source.value = mode === 'archive' ? 'keep' : mode === 'files' ? 'brain' : 'all';
       form.requestSubmit();
     } else if (event.target.name === 'source' && (browsingNotes || form.elements.q.value.trim())) {
       if (browsingNotes && brainMode === 'notes') form.elements.view.value = 'active';
@@ -624,10 +937,14 @@ function setupRecordView(tab, prefix) {
       }
     }
     if (searchParams) updateStatusText();
-    if (!detail.hidden && lastOpenedRecord) openRecord(lastOpenedRecord, lastOpenedQuery, lastOpenedOffset);
+    if (!detail.hidden && lastOpenedRecord && !editState) openRecord(lastOpenedRecord, lastOpenedQuery, lastOpenedOffset);
+    else syncNoteActions();
   });
 
   if (browsingNotes) {
+    editBtn?.addEventListener('click', enterEditMode);
+    pinBtn?.addEventListener('click', togglePinCurrent);
+    newBtn?.addEventListener('click', enterNewNoteMode);
     conversationChip.addEventListener('click', () => {
       setConversation('');
       form.requestSubmit();
@@ -648,7 +965,7 @@ function setupRecordView(tab, prefix) {
   more.addEventListener('click', () => { if (nextPage !== null) loadResults(nextPage); });
   close.addEventListener('click', () => hideDetail(true));
   detail.addEventListener('keydown', event => {
-    if (event.key === 'Escape') hideDetail(true);
+    if (event.key === 'Escape' && !editState) hideDetail(true);
   });
 }
 

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from defter.timeline.db import fold_tr
 from defter.timeline.search import fts_query
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 SOURCES = {
     "whatsapp": ("whatsapp",),
@@ -26,6 +27,7 @@ PAGE_SIZE = 30
 READ_SIZE = 12000
 WORDS = re.compile(r"[^\W_]+")
 NOTE_MARKDOWN = MarkdownIt("js-default").disable("image")
+TASK_RE = re.compile(r"^\[([ xX])\]\s+")
 MAIL_CSS = re.compile(r"(?:[.#][\w-]+(?:\s*,\s*[.#][\w-]+)*\s*\{[^{}]*\}\s*){2,}"
                       r"(?:[.#][\w-]+\s*\{[^{}]*$)?")
 SELECT = """SELECT e.id, e.kind, e.local_date, e.start_utc, e.tz_offset_min, e.time_quality,
@@ -241,6 +243,10 @@ def summary(row: sqlite3.Row) -> dict:
         item.update({key: payload.get(key) for key in ("pinned", "archived", "imported_day", "has_edit_date")})
     if row["kind"] == "brain_note":
         item.update({key: payload.get(key) for key in ("note_origin", "note_kind", "topic")})
+        if payload.get("pinned"):
+            item["pinned"] = True
+        if payload.get("note_path"):
+            item["note_path"] = payload["note_path"]
     if row["kind"] in SOURCES["chat"]:
         item["harness"] = conversation_harness(payload)
         if payload.get("model"):
@@ -473,7 +479,68 @@ def find_row(conn: sqlite3.Connection, event_id: int, key: str, kinds: tuple[str
     ).fetchone()
 
 
-def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: int | None) -> dict | None:
+def task_tokens(text: str) -> tuple[list[Token], list[tuple[int, int, bool]]]:
+    """Parse Markdown and return (tokens, [(list_item_token_idx, source_line, checked), ...])."""
+    tokens = NOTE_MARKDOWN.parse(text)
+    tasks: list[tuple[int, int, bool]] = []
+    for i, tok in enumerate(tokens):
+        if tok.type != "list_item_open" or i + 2 >= len(tokens):
+            continue
+        if tokens[i + 1].type != "paragraph_open" or tokens[i + 2].type != "inline":
+            continue
+        children = tokens[i + 2].children or []
+        if not children or children[0].type != "text":
+            continue
+        m = TASK_RE.match(children[0].content)
+        if not m:
+            continue
+        line = tok.map[0] if tok.map else -1
+        tasks.append((i, line, m.group(1).lower() == "x"))
+    return tokens, tasks
+
+
+def render_note_markdown(text: str, *, interactive_tasks: bool = False) -> str:
+    """Render Markdown to HTML, turning `- [ ]` / `- [x]` items into checkboxes."""
+    tokens, tasks = task_tokens(text)
+    if not tasks:
+        return NOTE_MARKDOWN.renderer.render(tokens, NOTE_MARKDOWN.options, {})
+    disabled = "" if interactive_tasks else " disabled"
+    for idx, (li_idx, _line, checked) in enumerate(tasks):
+        tokens[li_idx].attrJoin("class", "md-task")
+        if checked:
+            tokens[li_idx].attrJoin("class", "md-task-done")
+        inline = tokens[li_idx + 2]
+        first = inline.children[0]
+        first.content = TASK_RE.sub("", first.content, count=1)
+        chk = " checked" if checked else ""
+        open_html = Token("html_inline", "", 0)
+        open_html.content = (
+            f'<label class="md-task-label">'
+            f'<input type="checkbox" data-task-index="{idx}"{chk}{disabled}>'
+            f'<span class="md-task-text">'
+        )
+        close_html = Token("html_inline", "", 0)
+        close_html.content = "</span></label>"
+        inline.children = [open_html, *inline.children, close_html]
+    return NOTE_MARKDOWN.renderer.render(tokens, NOTE_MARKDOWN.options, {})
+
+
+def editable_note_path(vault, note_path: str | None):
+    """Resolve a curated note inside `vault/notes/*.md`, or None if read-only / out of bounds."""
+    if vault is None or not note_path or not isinstance(note_path, str):
+        return None
+    rel = note_path.strip()
+    if (not rel or rel.startswith(("/", "distillations/", "log/", "files/"))
+            or "\0" in rel or ".." in rel.split("/")):
+        return None
+    notes_root = (vault / "notes").resolve()
+    candidate = (notes_root / f"{rel}.md").resolve()
+    if not candidate.is_relative_to(notes_root) or candidate.suffix != ".md":
+        return None
+    return candidate if candidate.is_file() else None
+
+
+def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: int | None, *, vault=None) -> dict | None:
     terms = search_terms(query)
     row = find_row(conn, event_id, key, KINDS)
     if row is None:
@@ -501,11 +568,16 @@ def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: 
     }
     payload = json.loads(row["payload"] or "{}")
     if row["kind"] in NOTE_SOURCES["brain"]:
+        editable = row["kind"] == "brain_note" and editable_note_path(vault, payload.get("note_path")) is not None
+        if editable:
+            item["editable"] = True
         content = body[offset:end]
-        heading, _, rest = content.partition("\n")
-        if offset == 0 and heading.startswith("# ") and heading[2:].strip() == row["title"]:
-            content = rest
-        item["html"] = NOTE_MARKDOWN.render(content)
+        if offset == 0:
+            stripped = content.lstrip("\n")
+            heading, _, rest = stripped.partition("\n")
+            if heading.startswith("# ") and heading[2:].strip() == row["title"]:
+                content = rest
+        item["html"] = render_note_markdown(content, interactive_tasks=editable and offset == 0 and end == len(body))
         if payload.get("source_conversation"):
             item["source_conversation"] = {"path": payload["source_conversation"],
                                            "record": conversation_for(conn, payload["source_conversation"])}

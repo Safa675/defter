@@ -280,6 +280,7 @@ def ingest_notes(conn, vault: Path):
         note_source = yaml_scalar(meta["source"]).strip().lower() if meta.get("source") else None
         note_model = yaml_scalar(meta["model"]).strip() if meta.get("model") else None
         is_milestone = yaml_scalar(meta.get("milestone", "")).strip().lower() in ("true", "1", "yes")
+        is_pinned = yaml_scalar(meta.get("pinned", "")).strip().lower() in ("true", "1", "yes")
         origin = note_origin(note_source)
         cited = DISTILL_CITATION.search(body) if origin == "distilled" else None
         payload = {
@@ -291,6 +292,7 @@ def ingest_notes(conn, vault: Path):
             **({"model": note_model} if note_model else {}),
             **({"source_conversation": cited[1]} if cited else {}),
             **({"milestone": True} if is_milestone else {}),
+            **({"pinned": True} if is_pinned else {}),
             **({"committed_utc": changes.utc(committed)} if committed else {}),
         }
         batch.event(

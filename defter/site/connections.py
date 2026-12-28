@@ -602,7 +602,6 @@ def overview(
             "title": "İkinci Beyin & AI Hafızası",
             "items": [
                 _notes_item(conn, tables),
-                _keep_item(conn),
                 _ai_chats_item(conn),
                 _github_item(conn, eff_life),
                 _embeddings_item(emb),

@@ -35,8 +35,8 @@ from defter import applications
 from defter.mail import application_texts
 from defter.timeline import db
 from defter.site import auth as authmod
-from defter.site import (activities, blood_pressure, brain_checks, career, connections, health, macros, mail_view, progress,
-                         protocol, record_search)
+from defter.site import (activities, blood_pressure, brain_checks, career, connections, health, macros, mail_view,
+                         note_editor, progress, protocol, record_search)
 from defter.site.data import NotSynthetic, Store
 from defter.site.people import Pages
 
@@ -89,6 +89,7 @@ NOT_CONFIGURED = """<!doctype html><meta charset="utf-8"><meta name="robots" con
 
 
 WA_SYNC_BODY_LIMIT = 8 * 1024 * 1024
+NOTE_EDIT_BODY_LIMIT = 600 * 1024
 
 
 def wa_sync_token(auth_root: Path, *, create: bool = False) -> str | None:
@@ -325,7 +326,9 @@ def make_handler(app: App):
             self._t0 = time.monotonic()
             path = urlsplit(self.path).path
             sync = path == "/api/whatsapp-web/sync"
-            self._body = self.read_body(limit=WA_SYNC_BODY_LIMIT) if sync else self.read_body()
+            note_write = path in ("/api/notes/save", "/api/notes/create")
+            limit = WA_SYNC_BODY_LIMIT if sync else (NOTE_EDIT_BODY_LIMIT if note_write else 65536)
+            self._body = self.read_body(limit=limit)
             if not app.saves.begin():
                 self.close_connection = True
                 return self.json({"error": "kapaniyor"}, 503, headers=self.extension_cors_headers() if sync else None)
@@ -571,6 +574,13 @@ def make_handler(app: App):
                         {name: q.get(name, "") for name in record_search.NOTE_FILTERS},
                     )
                 return self.json(result)
+            if path == "/api/notes/source":
+                vault = self.private_vault()
+                if not vault:
+                    return self.json({"error": "yok"}, 404)
+                with closing(s.checked_conn()) as conn:
+                    result = note_editor.read_source(conn, vault, int(q["id"]), q.get("key", ""))
+                return self.json(result) if result is not None else self.json({"error": "yok"}, 404)
             if path == "/api/conversations":
                 with closing(s.checked_conn()) as conn:
                     result = record_search.find_conversations(
@@ -582,7 +592,7 @@ def make_handler(app: App):
             if m:
                 with closing(s.checked_conn()) as conn:
                     result = record_search.read(conn, int(m.group(1)), q.get("key", ""), q.get("q", ""),
-                                                int(q["offset"]) if "offset" in q else None)
+                                                int(q["offset"]) if "offset" in q else None, vault=self.private_vault())
                 return self.json(result) if result is not None else self.json({"error": "yok"}, 404)
             if path == "/api/mail":
                 life_dir = None if (s.require_synthetic or s.model().synthetic) else (db.data_dir() / "life")
@@ -659,7 +669,32 @@ def make_handler(app: App):
                 return self.brain_change(lambda vault: brain_checks.correct_decision(vault, str(d["id"]), verdict=str(d["verdict"])))
             if path == "/api/brain/decisions/remove":
                 return self.brain_change(lambda vault: brain_checks.correct_decision(vault, str(d["id"]), removed=bool(d["removed"])))
+            if path == "/api/notes/save":
+                return self.note_change(lambda vault: note_editor.save_note(
+                    s.db_path, vault, int(d["id"]), str(d["key"]), d["body"],
+                    pinned=d["pinned"] if "pinned" in d and d["pinned"] is not None else None,
+                    expected_sha256=d.get("sha256") or None,
+                ))
+            if path == "/api/notes/toggle-task":
+                return self.note_change(lambda vault: note_editor.toggle_task(
+                    s.db_path, vault, int(d["id"]), str(d["key"]), int(d["task_index"]), d["checked"],
+                ))
+            if path == "/api/notes/create":
+                return self.note_change(lambda vault: note_editor.create_note(
+                    s.db_path, vault, d["title"], d.get("body", ""),
+                    folder=d.get("folder") or "personal/lists", pinned=bool(d.get("pinned", False)),
+                ))
             return self.json({"error": "yok"}, 404)
+
+        def note_change(self, make):
+            """Save/create/toggle a curated note in the vault and update the live index."""
+            vault = self.private_vault()
+            if not vault:
+                return self.json({"error": "missing"}, 404)
+            try:
+                return self.json(make(vault))
+            except note_editor.Refused as ex:
+                return self.json({"error": ex.code}, 409)
 
         def private_vault(self) -> Path | None:
             """The owner's vault, or None while the site shows made-up data."""

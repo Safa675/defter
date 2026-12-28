@@ -33,6 +33,7 @@ def _save(path: Path, snapshot: dict) -> None:
 def ingest_keep(conn, folder: Path) -> int | None:
     snapshots = [path for path in (folder / "takeout.json", folder / "browser.json") if path.is_file()]
     if not snapshots:
+        conn.execute("DELETE FROM source WHERE kind='google-keep'")
         return None
     source = max(snapshots, key=lambda path: path.stat().st_mtime_ns)
     snapshot = json.loads(source.read_text(encoding="utf-8"))

@@ -182,16 +182,12 @@
           <button type="submit" data-i18n="records.search_btn">Search</button>
         </div>
         <div class="record-filter-row notes-tier-notes">
-          <fieldset class="record-filters" aria-label="Note source">
-            <label><input name="source" type="radio" value="all" checked><span data-i18n="records.all">All</span></label>
-            <label><input name="source" type="radio" value="brain"><span>Second Brain</span></label>
-            <label><input name="source" type="radio" value="keep"><span>Google Keep</span></label>
-          </fieldset>
+          <input type="hidden" name="source" value="brain">
           <select name="view" class="notes-view-filter" aria-label="Note view">
             <option value="active" data-i18n="notes.view.active">Personal notes</option>
             <option value="files" data-i18n="notes.view.files">Files</option>
-            <option value="archive" data-i18n="notes.view.archive">Keep archive</option>
           </select>
+          <button id="notes-new" type="button" class="notes-new-btn" data-i18n="notes.new">+ New note</button>
         </div>
         <div class="notes-log-filters notes-tier-distillations" hidden>
           <select name="origin" class="notes-view-filter" aria-label="Author" disabled>
@@ -245,9 +241,13 @@
       <aside id="notes-detail" class="record-detail" data-i18n-aria="notes.detail" aria-label="Note" hidden>
         <div class="reader-bar">
           <span id="notes-reader-label" data-i18n="notes.detail">Note</span>
-          <button id="notes-close" class="reader-close" type="button" data-i18n-aria="nav.close" aria-label="Close">
-            <span aria-hidden="true">×</span>
-          </button>
+          <div class="reader-actions">
+            <button id="notes-pin" class="reader-action" type="button" hidden></button>
+            <button id="notes-edit" class="reader-action" type="button" data-i18n="notes.edit" hidden>Edit</button>
+            <button id="notes-close" class="reader-close" type="button" data-i18n-aria="nav.close" aria-label="Close">
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
         </div>
         <div id="notes-body" class="reader-body"></div>
       </aside>
