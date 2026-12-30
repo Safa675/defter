@@ -591,8 +591,9 @@ def make_handler(app: App):
             m = re.fullmatch(r"/api/records/(\d+)", path)
             if m:
                 with closing(s.checked_conn()) as conn:
-                    result = record_search.read(conn, int(m.group(1)), q.get("key", ""), q.get("q", ""),
-                                                int(q["offset"]) if "offset" in q else None, vault=self.private_vault())
+                    result = note_editor.read_current(s.db_path, conn, self.private_vault(), int(m.group(1)),
+                                                      q.get("key", ""), q.get("q", ""),
+                                                      int(q["offset"]) if "offset" in q else None)
                 return self.json(result) if result is not None else self.json({"error": "yok"}, 404)
             if path == "/api/mail":
                 life_dir = None if (s.require_synthetic or s.model().synthetic) else (db.data_dir() / "life")
@@ -677,7 +678,7 @@ def make_handler(app: App):
                 ))
             if path == "/api/notes/toggle-task":
                 return self.note_change(lambda vault: note_editor.toggle_task(
-                    s.db_path, vault, int(d["id"]), str(d["key"]), int(d["task_index"]), d["checked"],
+                    s.db_path, vault, int(d["id"]), str(d["key"]), int(d["task_index"]), d["task_key"], d["checked"],
                 ))
             if path == "/api/notes/create":
                 return self.note_change(lambda vault: note_editor.create_note(

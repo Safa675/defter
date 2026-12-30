@@ -9,7 +9,8 @@ import os
 import re
 import sqlite3
 import tempfile
-from contextlib import closing
+import time
+from contextlib import closing, contextmanager
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -22,6 +23,7 @@ from defter.tools.brain import brain_checks as vault_checks
 
 TZ = ZoneInfo("Europe/Istanbul")
 MAX_NOTE_BYTES = 500_000
+CREATE_WAIT = 10  # seconds a new note waits for the index before the site says it is busy
 TASK_LINE_RE = re.compile(r"^(\s*[-*+]\s+\[)([ xX])(\]\s+)")
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n", re.S)
 PIN_LINE_RE = re.compile(r"^pinned\s*:", re.M)
@@ -106,42 +108,107 @@ def _commit_if_repo(vault: Path, path: Path, message: str) -> None:
     vault_checks.commit(vault, [rel], message)
 
 
-def _update_db_row(db_path: Path, vault: Path, event_id: int, key: str, path: Path,
-                   meta: dict[str, str], body: str, today: str) -> dict:
+def _indexed_fields(vault: Path, path: Path, meta: dict[str, str], body: str, old_payload: dict,
+                    changed: dt.datetime) -> dict:
+    """The index columns for a note's current text. `changed` dates a note whose frontmatter has no date."""
     redact = brain_module()["load_redactor"](vault)
     redacted_body, _ = redact(body)
-    title = redact(brain_store.note_title(meta, redacted_body, path))[0]
-    day, basis = brain_store.note_day(meta, path, dt.datetime.now(dt.timezone.utc))
-    if basis == "mtime":
-        day = dt.date.fromisoformat(today)
-    refs = re.findall(r"(?<!\w)(?:session|note|event):[A-Za-z0-9_.:%/@+-]+", redacted_body)
-    pinned = is_pinned(meta)
-    start_utc = dt.datetime.combine(day, dt.time(), dt.timezone.utc).isoformat()
+    day, basis = brain_store.note_day(meta, path, changed)
+    payload = {
+        **{name: value for name, value in old_payload.items() if name != "pinned"},
+        "evidence_refs": re.findall(r"(?<!\w)(?:session|note|event):[A-Za-z0-9_.:%/@+-]+", redacted_body),
+        "date_basis": basis,
+        "source_file": str(path.resolve()),
+        **({"pinned": True} if is_pinned(meta) else {}),
+    }
+    return {
+        "title": redact(brain_store.note_title(meta, redacted_body, path))[0],
+        "body": redacted_body,
+        "local_date": day.isoformat(),
+        "start_utc": dt.datetime.combine(day, dt.time(), dt.timezone.utc).isoformat(),
+        "payload": json.dumps(payload, ensure_ascii=False),
+    }
+
+
+@contextmanager
+def _index_lock(db_path: Path, wait: float):
+    """The lock every writer of the index takes. The hourly refresh holds it for minutes, so give up after `wait` s."""
     with open(db_path.with_suffix(".lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        with closing(brain_store.connect_live_rw(db_path)) as conn:
+        end = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise Refused("busy", "the index is being rebuilt") from None
+                time.sleep(0.1)
+        yield
+
+
+def _write_fields(conn: sqlite3.Connection, row_id: int, fields: dict) -> None:
+    with conn:
+        conn.execute("UPDATE event SET title=:title, body=:body, local_date=:local_date, start_utc=:start_utc, "
+                     "payload=:payload WHERE id=:id", {**fields, "id": row_id})
+
+
+def _index_edit(db_path: Path, event_id: int, key: str, fields: dict, wait: float) -> None:
+    """Bring the indexed copy up to date unless it is being rebuilt. The file is what counts, so skipping it loses
+    nothing: a note is always shown from its file, and the next opening or refresh updates the copy."""
+    try:
+        with _index_lock(db_path, wait), closing(brain_store.connect_live_rw(db_path, timeout=1)) as conn:
             conn.row_factory = sqlite3.Row
             row = record_search.find_row(conn, event_id, key, ("brain_note",))
-            if row is None:
-                raise Refused("missing", "note no longer in index")
-            payload = json.loads(row["payload"] or "{}")
-            payload["evidence_refs"] = refs
-            payload["date_basis"] = basis
-            payload["source_file"] = str(path.resolve())
-            if pinned:
-                payload["pinned"] = True
-            else:
-                payload.pop("pinned", None)
-            with conn:
-                conn.execute(
-                    "UPDATE event SET title=?, body=?, local_date=?, start_utc=?, payload=? WHERE id=?",
-                    (title, redacted_body, day.isoformat(), start_utc,
-                     json.dumps(payload, ensure_ascii=False), row["id"]),
-                )
-            fresh = record_search.read(conn, row["id"], key, "", 0, vault=vault)
-            if fresh is None:
-                raise Refused("missing", "note could not be re-read")
-            return fresh
+            if row is not None:
+                _write_fields(conn, row["id"], fields)
+    except (Refused, OSError, sqlite3.OperationalError):
+        pass
+
+
+def _disk_fields(row: sqlite3.Row, vault: Path) -> dict | None:
+    """The index columns for a curated note edited outside the site, or None while its indexed copy is current."""
+    payload = json.loads(row["payload"] or "{}")
+    path = editable_path(vault, payload.get("note_path")) if row["kind"] == "brain_note" else None
+    if path is None:
+        return None
+    try:
+        _header, meta, body = split_raw(path.read_text(encoding="utf-8"))
+        if not body.strip():
+            return None  # a refresh does not index an empty note either
+        edited = dt.datetime.fromtimestamp(path.stat().st_mtime, TZ)
+        fields = _indexed_fields(vault, path, meta, body, payload, edited)
+    except (OSError, ValueError):
+        return None  # removed or half-written just now; the indexed copy is still readable
+    same = (fields["title"], fields["body"], is_pinned(meta)) == (row["title"], row["body"], bool(payload.get("pinned")))
+    return None if same else fields
+
+
+def read_current(db_path: Path, conn: sqlite3.Connection, vault: Path | None, event_id: int, key: str,
+                 query: str, offset: int | None) -> dict | None:
+    """Read a record. A curated note always comes from its file, and a copy that fell behind it is brought up to date."""
+    row = record_search.find_row(conn, event_id, key, record_search.KINDS) if vault else None
+    newer = _disk_fields(row, vault) if row is not None else None
+    item = record_search.read(conn, event_id, key, query, offset, vault=vault, newer=newer)
+    if newer:
+        _index_edit(db_path, event_id, key, newer, wait=0)
+    return item
+
+
+def _update_db_row(db_path: Path, vault: Path, event_id: int, key: str, path: Path,
+                   meta: dict[str, str], body: str) -> dict:
+    """Index a note the site just wrote, and return it as the page shows it."""
+    with closing(timeline_db.open_ro(db_path)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = record_search.find_row(conn, event_id, key, ("brain_note",))
+        if row is None:
+            raise Refused("missing", "note no longer in index")
+        fields = _indexed_fields(vault, path, meta, body, json.loads(row["payload"] or "{}"),
+                                 dt.datetime.now(dt.timezone.utc))
+        fresh = record_search.read(conn, event_id, key, "", 0, vault=vault, newer=fields)
+        if fresh is None:
+            raise Refused("missing", "note could not be re-read")
+    _index_edit(db_path, event_id, key, fields, wait=2)
+    return fresh
 
 
 def read_source(conn: sqlite3.Connection, vault: Path, event_id: int, key: str) -> dict | None:
@@ -197,16 +264,22 @@ def save_note(db_path: Path, vault: Path, event_id: int, key: str, body: str, *,
         _atomic_write(path, updated_text)
         _commit_if_repo(vault, path, f"note: edit {note_path}")
         _h, new_meta, new_body = split_raw(updated_text)
-        fresh = _update_db_row(db_path, vault, event_id, key, path, new_meta, new_body, today)
+        fresh = _update_db_row(db_path, vault, event_id, key, path, new_meta, new_body)
         fresh["sha256"] = _sha256(path)
         return fresh
 
 
 def toggle_task(db_path: Path, vault: Path, event_id: int, key: str,
-                task_index: int, checked: bool) -> dict:
-    """Toggle the Nth Markdown `- [ ]` / `- [x]` checkbox in an editable note."""
+                task_index: int, task_key: str, checked: bool) -> dict:
+    """Toggle the Markdown `- [ ]` / `- [x]` checkbox whose text the reader saw, wherever it is in the file now.
+
+    `task_key` names that text. The file may have changed since the page was drawn, so the position only decides
+    between items with the same text; if the text is gone or its position is unclear, nothing is written.
+    """
     if not isinstance(task_index, int) or isinstance(task_index, bool) or task_index < 0:
         raise ValueError("task_index")
+    if not isinstance(task_key, str) or not task_key:
+        raise ValueError("task_key")
     if not isinstance(checked, bool):
         raise ValueError("checked")
     today = _today()
@@ -224,7 +297,13 @@ def toggle_task(db_path: Path, vault: Path, event_id: int, key: str,
         header, meta, body = split_raw(raw_text)
         body_clean = body.lstrip("\n")
         _tokens, tasks = record_search.task_tokens(body_clean)
-        if task_index >= len(tasks):
+        # The page showed the redacted text, so its keys come from there; the line to change comes from the file.
+        shown = record_search.task_tokens(brain_module()["load_redactor"](vault)(body_clean)[0])
+        keys = record_search.task_keys(*shown)
+        matches = [i for i, found in enumerate(keys) if found == task_key]
+        if task_index not in matches and len(matches) == 1:
+            task_index = matches[0]
+        if task_index not in matches or len(keys) != len(tasks):
             raise Refused("changed", "task item moved or removed")
         _tok_idx, line_no, _was_checked = tasks[task_index]
         lines = body_clean.splitlines()
@@ -240,7 +319,7 @@ def toggle_task(db_path: Path, vault: Path, event_id: int, key: str,
         _atomic_write(path, updated_text)
         _commit_if_repo(vault, path, f"note: toggle task in {note_path}")
         _h, new_meta, new_body = split_raw(updated_text)
-        fresh = _update_db_row(db_path, vault, event_id, key, path, new_meta, new_body, today)
+        fresh = _update_db_row(db_path, vault, event_id, key, path, new_meta, new_body)
         fresh["sha256"] = _sha256(path)
         return fresh
 
@@ -270,7 +349,8 @@ def create_note(db_path: Path, vault: Path, title: str, body: str = "", *,
     if not target_dir.is_relative_to(notes_root):
         raise ValueError("folder")
 
-    with vault_checks.vault_lock():
+    # Unlike an edit, a new note cannot be shown without an index row, so do not write it before that is possible.
+    with vault_checks.vault_lock(), _index_lock(db_path, CREATE_WAIT):
         target_dir.mkdir(parents=True, exist_ok=True)
         base_slug = _slugify(clean_title)
         slug = base_slug
@@ -305,38 +385,36 @@ def create_note(db_path: Path, vault: Path, title: str, body: str = "", *,
             "source_file": str(path.resolve()),
             **({"pinned": True} if pinned else {}),
         }
-        with open(db_path.with_suffix(".lock"), "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            with closing(brain_store.connect_live_rw(db_path)) as conn:
-                conn.row_factory = sqlite3.Row
-                src = conn.execute(
-                    "SELECT id, kind, raw_path FROM source WHERE kind='brain-notes' ORDER BY id DESC LIMIT 1"
-                ).fetchone()
-                with conn:
-                    if src is None:
-                        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
-                        cur = conn.execute(
-                            "INSERT INTO source (kind, raw_path, imported_at, importer) VALUES (?, ?, ?, ?)",
-                            ("brain-notes", str(vault.resolve()), now_iso, "brain-notes@1"),
-                        )
-                        source_id, source_kind, raw_path = cur.lastrowid, "brain-notes", str(vault.resolve())
-                    else:
-                        source_id, source_kind, raw_path = src["id"], src["kind"], src["raw_path"]
+        with closing(brain_store.connect_live_rw(db_path)) as conn:
+            conn.row_factory = sqlite3.Row
+            src = conn.execute(
+                "SELECT id, kind, raw_path FROM source WHERE kind='brain-notes' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            with conn:
+                if src is None:
+                    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
                     cur = conn.execute(
-                        "INSERT INTO event (source_id, external_id, kind, start_utc, tz_offset_min, local_date, "
-                        "time_quality, title, body, payload) VALUES (?, ?, 'brain_note', ?, 0, ?, 'day', ?, ?, ?)",
-                        (source_id, external_id, start_utc, day.isoformat(), indexed_title, redacted_body,
-                         json.dumps(payload, ensure_ascii=False)),
+                        "INSERT INTO source (kind, raw_path, imported_at, importer) VALUES (?, ?, ?, ?)",
+                        ("brain-notes", str(vault.resolve()), now_iso, "brain-notes@1"),
                     )
-                    event_id = cur.lastrowid
-                    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='brain_reference'").fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO brain_reference (ref, event_id) VALUES (?, ?)",
-                            (brain_ref, event_id),
-                        )
-                key = record_search.identity_key(source_kind, raw_path, external_id)
-                fresh = record_search.read(conn, event_id, key, "", 0, vault=vault)
-                if fresh is None:
-                    raise Refused("missing", "created note could not be read")
-                fresh["sha256"] = _sha256(path)
-                return fresh
+                    source_id, source_kind, raw_path = cur.lastrowid, "brain-notes", str(vault.resolve())
+                else:
+                    source_id, source_kind, raw_path = src["id"], src["kind"], src["raw_path"]
+                cur = conn.execute(
+                    "INSERT INTO event (source_id, external_id, kind, start_utc, tz_offset_min, local_date, "
+                    "time_quality, title, body, payload) VALUES (?, ?, 'brain_note', ?, 0, ?, 'day', ?, ?, ?)",
+                    (source_id, external_id, start_utc, day.isoformat(), indexed_title, redacted_body,
+                     json.dumps(payload, ensure_ascii=False)),
+                )
+                event_id = cur.lastrowid
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='brain_reference'").fetchone():
+                    conn.execute(
+                        "INSERT OR REPLACE INTO brain_reference (ref, event_id) VALUES (?, ?)",
+                        (brain_ref, event_id),
+                    )
+            key = record_search.identity_key(source_kind, raw_path, external_id)
+            fresh = record_search.read(conn, event_id, key, "", 0, vault=vault)
+            if fresh is None:
+                raise Refused("missing", "created note could not be read")
+            fresh["sha256"] = _sha256(path)
+            return fresh

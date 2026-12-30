@@ -573,17 +573,23 @@ function setupRecordView(tab, prefix) {
           cb.disabled = true;
           try {
             const fresh = await postJson('/api/notes/toggle-task', {
-              id: item.id, key: item.key, task_index: idx, checked: wanted,
+              id: item.id, key: item.key, task_index: idx, task_key: cb.dataset.taskKey, checked: wanted,
             });
             lastOpenedRecord = { id: fresh.id, key: fresh.key };
             renderRecordDetail(fresh, lastOpenedRecord, '', { savedBanner: false });
             refreshListKeepingSelection();
           } catch (err) {
+            const moved = err.code === 'changed';
+            if (moved) {
+              // The item is gone or reworded: show the note as it is now, so the next tick is about the right list.
+              await openRecord(record, query);
+              if (currentItem?.key !== item.key) return;
+            }
             cb.checked = !wanted;
             cb.disabled = false;
             const existing = $('.note-editor-error', body);
             if (existing) existing.remove();
-            body.insertAdjacentHTML('afterbegin', `<p class="note-editor-error" role="alert">${esc(saveErrorMessage(err))}</p>`);
+            body.insertAdjacentHTML('afterbegin', `<p class="note-editor-error" role="alert">${esc(moved ? t('notes.task_changed') : saveErrorMessage(err))}</p>`);
           }
         });
       }

@@ -499,12 +499,19 @@ def task_tokens(text: str) -> tuple[list[Token], list[tuple[int, int, bool]]]:
     return tokens, tasks
 
 
+def task_keys(tokens: list[Token], tasks: list[tuple[int, int, bool]]) -> list[str]:
+    """A short name for each task's text, ticked or not, so that a page can say which item it means."""
+    return [hashlib.sha256(TASK_RE.sub("", tokens[i + 2].content, count=1).encode()).hexdigest()[:12]
+            for i, _line, _checked in tasks]
+
+
 def render_note_markdown(text: str, *, interactive_tasks: bool = False) -> str:
     """Render Markdown to HTML, turning `- [ ]` / `- [x]` items into checkboxes."""
     tokens, tasks = task_tokens(text)
     if not tasks:
         return NOTE_MARKDOWN.renderer.render(tokens, NOTE_MARKDOWN.options, {})
     disabled = "" if interactive_tasks else " disabled"
+    keys = task_keys(tokens, tasks)
     for idx, (li_idx, _line, checked) in enumerate(tasks):
         tokens[li_idx].attrJoin("class", "md-task")
         if checked:
@@ -516,7 +523,7 @@ def render_note_markdown(text: str, *, interactive_tasks: bool = False) -> str:
         open_html = Token("html_inline", "", 0)
         open_html.content = (
             f'<label class="md-task-label">'
-            f'<input type="checkbox" data-task-index="{idx}"{chk}{disabled}>'
+            f'<input type="checkbox" data-task-index="{idx}" data-task-key="{keys[idx]}"{chk}{disabled}>'
             f'<span class="md-task-text">'
         )
         close_html = Token("html_inline", "", 0)
@@ -540,11 +547,15 @@ def editable_note_path(vault, note_path: str | None):
     return candidate if candidate.is_file() else None
 
 
-def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: int | None, *, vault=None) -> dict | None:
+def read(conn: sqlite3.Connection, event_id: int, key: str, query: str, offset: int | None, *, vault=None,
+         newer: dict | None = None) -> dict | None:
+    """One chunk of a record. `newer` holds columns that replace the indexed ones, for a note edited since."""
     terms = search_terms(query)
     row = find_row(conn, event_id, key, KINDS)
     if row is None:
         return None
+    if newer:
+        row = {**dict(row), **newer}
     body = email_text(row["body"]) if row["kind"] == "email" else row["body"] or ""
     hit = match_span(body, terms)
     if offset is None:

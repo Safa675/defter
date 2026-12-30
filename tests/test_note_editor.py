@@ -1,10 +1,12 @@
 """Frontend note editing, pinning, task toggling, note creation, and Keep cleanup."""
 from __future__ import annotations
 
+import fcntl
 import json
 import re
 import sqlite3
 import subprocess
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -66,6 +68,28 @@ def _post(port, path, body, cookie):
     r, data = req(port, "POST", path, json.dumps(body), {
         "Cookie": cookie, "Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
     return r.status, json.loads(data)
+
+
+def _notes(port, cookie, query=""):
+    return json.loads(req(port, "GET", f"/api/notes?source=brain&view=active&q={query}", headers={"Cookie": cookie})[1])["results"]
+
+
+def _open(port, cookie, rec):
+    r, data = req(port, "GET", f"/api/records/{rec['id']}?key={rec['key']}", headers={"Cookie": cookie})
+    assert r.status == 200
+    return json.loads(data)
+
+
+def _task(html, text):
+    """The (index, key) that the page holds for a checkbox, as records.js sends them."""
+    index, key = re.search(r'data-task-index="(\d+)" data-task-key="([0-9a-f]+)"[^>]*><span class="md-task-text">'
+                           + re.escape(text), html).groups()
+    return {"task_index": int(index), "task_key": key}
+
+
+def _indexed_body(db_path, title):
+    with closing(cdb.open_ro(db_path)) as conn:
+        return conn.execute("SELECT body FROM event WHERE kind='brain_note' AND title=?", (title,)).fetchone()[0]
 
 
 def test_pinned_note_ranks_first_ahead_of_newer_notes(note_site):
@@ -132,7 +156,7 @@ def test_toggle_task_flips_checkbox_on_disk_and_ignores_code_fence(note_site):
     daily = json.loads(req(port, "GET", "/api/notes?source=brain&view=active", headers={"Cookie": cookie})[1])["results"][0]
 
     code, updated = _post(port, "/api/notes/toggle-task", {
-        "id": daily["id"], "key": daily["key"], "task_index": 0, "checked": True,
+        "id": daily["id"], "key": daily["key"], "checked": True, **_task(_open(port, cookie, daily)["html"], "Call dentist"),
     }, cookie)
     assert code == 200
     disk = (vault / "notes/personal/lists/daily-life.md").read_text(encoding="utf-8")
@@ -140,6 +164,108 @@ def test_toggle_task_flips_checkbox_on_disk_and_ignores_code_fence(note_site):
     assert "```\n- [ ] Not a task\n```" in disk
     assert "md-task-done" in updated["html"]
     assert _git(vault, "status", "--porcelain") == ""
+
+
+def test_opening_a_note_shows_and_indexes_an_edit_made_outside_the_site(note_site):
+    port, cookie, vault, db_path = note_site
+    path = vault / "notes/personal/lists/daily-life.md"
+    daily = _notes(port, cookie)[0]
+    untouched = db_path.stat().st_mtime_ns
+    _open(port, cookie, daily)
+    assert db_path.stat().st_mtime_ns == untouched  # a current copy is not written again
+
+    text = path.read_text(encoding="utf-8").replace("- [ ] Call dentist\n", "- [ ] Call dentist\n- [ ] Buy marmalade\n")
+    path.write_text(text.replace("pinned: true\n", ""), encoding="utf-8")
+    assert _notes(port, cookie, "marmalade") == []
+    opened = _open(port, cookie, daily)
+    assert "Buy marmalade" in opened["html"] and opened["editable"] is True and not opened.get("pinned")
+    assert opened["day"] == "2026-12-26"
+    assert [n["title"] for n in _notes(port, cookie, "marmalade")] == ["Daily Life"]
+    assert [n["title"] for n in _notes(port, cookie)] == ["Newer Note", "Daily Life"]
+    assert "Buy marmalade" in path.read_text(encoding="utf-8")  # opening only reads the file
+    assert _git(vault, "log", "--oneline").count("\n") == 0
+
+    # A refresh stores exactly what the opening stored.
+    body = _indexed_body(db_path, "Daily Life")
+    brain_store.refresh(db_path, vault)
+    assert _indexed_body(db_path, "Daily Life") == body
+
+
+def test_opening_a_note_during_a_refresh_does_not_wait_for_it(note_site):
+    port, cookie, vault, db_path = note_site
+    path = vault / "notes/personal/newer.md"
+    newer = next(n for n in _notes(port, cookie) if n["title"] == "Newer Note")
+    path.write_text(path.read_text(encoding="utf-8") + "\nAdded outside.\n", encoding="utf-8")
+    with open(db_path.with_suffix(".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        start = time.monotonic()
+        assert "Added outside." in _open(port, cookie, newer)["html"]
+        assert time.monotonic() - start < 5
+        assert "Added outside." not in _indexed_body(db_path, "Newer Note")
+    _open(port, cookie, newer)
+    assert "Added outside." in _indexed_body(db_path, "Newer Note")
+
+
+def test_writing_during_a_refresh_saves_at_once_and_a_new_note_is_refused_whole(note_site, monkeypatch):
+    port, cookie, vault, db_path = note_site
+    daily = next(n for n in _notes(port, cookie) if n["title"] == "Daily Life")
+    monkeypatch.setattr(note_editor, "CREATE_WAIT", 0)
+    with open(db_path.with_suffix(".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        task = _task(_open(port, cookie, daily)["html"], "Call dentist")
+        start = time.monotonic()
+        code, fresh = _post(port, "/api/notes/toggle-task", {
+            "id": daily["id"], "key": daily["key"], **task, "checked": True}, cookie)
+        assert (code, time.monotonic() - start < 6) == (200, True)
+        assert "checked" in fresh["html"].split("Call dentist")[0].rsplit("<li", 1)[1]
+        assert _post(port, "/api/notes/create", {"title": "Too early"}, cookie) == (409, {"error": "busy"})
+    assert "- [x] Call dentist" in (vault / "notes/personal/lists/daily-life.md").read_text(encoding="utf-8")
+    assert not (vault / "notes/personal/lists/too-early.md").exists()
+    assert _git(vault, "status", "--porcelain") == ""
+    assert "- [ ] Call dentist" in _indexed_body(db_path, "Daily Life")
+    _open(port, cookie, daily)
+    assert "- [x] Call dentist" in _indexed_body(db_path, "Daily Life")
+
+
+def test_a_removed_or_emptied_note_still_opens_from_its_copy(note_site):
+    port, cookie, vault, _db = note_site
+    path = vault / "notes/personal/newer.md"
+    newer = next(n for n in _notes(port, cookie) if n["title"] == "Newer Note")
+    path.write_text("---\nupdated: 2026-12-28\n---\n\n", encoding="utf-8")
+    assert "Body text." in _open(port, cookie, newer)["html"]
+    path.unlink()
+    gone = _open(port, cookie, newer)
+    assert "Body text." in gone["html"] and not gone.get("editable")
+
+
+def test_tick_follows_the_item_and_refuses_when_it_is_gone(note_site):
+    port, cookie, vault, _db = note_site
+    path = vault / "notes/personal/lists/daily-life.md"
+    daily = _notes(port, cookie)[0]
+    seen = _task(_open(port, cookie, daily)["html"], "Call dentist")
+    assert seen["task_index"] == 0
+    tick = {"id": daily["id"], "key": daily["key"], "checked": True, **seen}
+
+    # Somebody adds an item above it: position 0 is now another task.
+    original = path.read_text(encoding="utf-8")
+    path.write_text(original.replace("- [ ] Call dentist", "- [ ] Email the bank\n- [ ] Call dentist"), encoding="utf-8")
+    code, updated = _post(port, "/api/notes/toggle-task", tick, cookie)
+    assert code == 200
+    disk = path.read_text(encoding="utf-8")
+    assert "- [ ] Email the bank\n- [x] Call dentist\n" in disk
+    assert "Email the bank" in updated["html"]
+
+    # The item is reworded, or its text stands twice somewhere else: nothing is written.
+    for now in ("- [ ] Call the vet", "- [ ] Call the vet\n- [ ] Call dentist\n- [ ] Call dentist"):
+        changed = original.replace("- [ ] Call dentist", now)
+        path.write_text(changed, encoding="utf-8")
+        assert _post(port, "/api/notes/toggle-task", tick, cookie) == (409, {"error": "changed"})
+        assert path.read_text(encoding="utf-8") == changed
+
+    # A page from before this check sends no key.
+    old = {name: value for name, value in tick.items() if name != "task_key"}
+    assert _post(port, "/api/notes/toggle-task", old, cookie)[0] == 400
+    assert path.read_text(encoding="utf-8") == changed
 
 
 def test_create_note_writes_commits_and_indexes_immediately(note_site):
