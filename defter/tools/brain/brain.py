@@ -671,6 +671,10 @@ def doctor_checks(root: Path):
                         f" — last run {human_age(age_h(fin.timestamp()))} ago" if stale else "")
                     bad = stale or filing or f.get("result") != "ok"
                     add("defter", WARN if bad else OK, detail, "journalctl -u defter-refresh -n 50" if bad else "")
+                f = jobs.get("defter-site-sync")  # ops/defter/site-sync.sh: phone edits to the hub, the hub to the phone
+                if f and f.get("result") != "ok":
+                    add("phone", WARN, f"notes copy on the VPS not syncing since {f.get('finished', '?')[:16]}: "
+                        f"{f.get('result')}", "ssh root@vps /root/defter-ops/site-sync.sh")
             except (ValueError, KeyError, OSError) as ex:
                 add("vps", WARN, f"status cache unreadable ({ex.__class__.__name__})", "ops/laptop/brain-sync.sh")
 
@@ -731,7 +735,8 @@ def cmd_vps_cache(a, root: Path) -> int:
     target = os.environ.get("BRAIN_VPS", "root@100.99.13.9")
     port = os.environ.get("BRAIN_VPS_PORT", "8443")
     cmd = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", port, target,
-           "printf 'defter-refresh\\t'; tr -d '\\n' < /root/defter/data/private/status/defter-refresh.json 2>/dev/null || printf '{}'; echo"]
+           ("for job in defter-refresh defter-site-sync; do printf '%s\\t' $job; "
+            "tr -d '\\n' < /root/defter/data/private/status/$job.json 2>/dev/null || printf '{}'; echo; done")]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
