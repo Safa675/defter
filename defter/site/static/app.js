@@ -1212,7 +1212,7 @@ $('#lightbox').onclick = () => { $('#lightbox').hidden = true; };
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
   tl: 'Timeline', records: 'Search', notes: 'Brain', mail: 'Mail',
-  career: 'Career', fitness: 'Fitness', health: 'Health', connections: 'Connections', people: 'People',
+  career: 'Career', fitness: 'Fitness', health: 'Health', connections: 'Connections', people: 'People', todo: 'Todo',
 };
 const tabTitle = tab => window.I18N ? I18N.t('nav.' + tab) : (TAB_TITLES[tab] || 'Defter');
 const FITNESS_SUBTABS = ['nutrition', 'body', 'protocol'];
@@ -1236,7 +1236,7 @@ let activeHealthSubtab = (() => {
   } catch {}
   return 'conditions';
 })();
-const HASH_TABS = new Set(['#records', '#notes', '#mail', '#career', '#fitness', '#health', '#connections', '#people']);
+const HASH_TABS = new Set(['#todo', '#records', '#notes', '#mail', '#career', '#fitness', '#health', '#connections', '#people']);
 const PEOPLE_HASH = /^#people\/(k[0-9a-f]{12})$/;  // '#mx' is the old Matches address
 const FITNESS_HASH = /^#fitness\/(nutrition|body|protocol)$/;
 const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
@@ -1354,6 +1354,7 @@ function setTab(tab) {
   }
   $('#tl').hidden = tab !== 'tl';
   $('#people').hidden = tab !== 'people';
+  $('#todo').hidden = tab !== 'todo';
   $('#records').hidden = tab !== 'records';
   $('#notes').hidden = tab !== 'notes';
   $('#mail').hidden = tab !== 'mail';
@@ -1365,7 +1366,9 @@ function setTab(tab) {
   const mobTitle = $('#mob-title');
   if (mobTitle) mobTitle.textContent = tabTitle(tab);
   setMenuOpen(false);
-  if (tab === 'records') {
+  if (tab === 'todo') {
+    history.replaceState(null, '', '#todo');
+  } else if (tab === 'records') {
     if (location.hash.match(RECORD_HASH)?.[1] !== tab) history.replaceState(null, '', '#records');
   } else if (tab === 'notes') {
     if (location.hash.match(RECORD_HASH)?.[1] !== 'notes' && !BRAIN_HASH.test(location.hash) &&

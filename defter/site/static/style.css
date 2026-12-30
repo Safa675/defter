@@ -1434,3 +1434,74 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 #brain-checks .check-run { margin-top: 18px; }
 .check-error { color: var(--bad); }
 .check-undone .check-head strong, .check-undone dd { color: var(--muted); text-decoration: none; }
+
+/* Todo: one card like a Google Keep note, every line editable in place. */
+#todo { overflow-y: auto; scroll-padding-block: 12px 64px; }
+.todo-wrap { width: min(100%, 680px); margin: 0 auto; padding: var(--page-top) 24px 45vh; }
+.todo-card { padding: 18px 10px 12px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 1px 2px var(--shadow), 0 4px 14px var(--shadow); }
+.todo-text { outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.todo-title { margin: 0 12px 6px; font: 500 28px/1.25 var(--display-font); letter-spacing: -.03em; }
+.todo-notice { margin: 8px 12px; padding: 9px 12px; font-size: 13px; background: #f3e3a7; color: #3c3211; border-radius: 7px; }
+.todo-row { display: flex; align-items: flex-start; position: relative; min-height: 30px; padding-right: 4px; border-radius: 7px;
+  font-size: 15.5px; line-height: 22px; background: var(--bg2); }
+.todo-row .todo-text { flex: 1; min-width: 0; padding: 4px 6px; }
+.todo-row[data-depth="1"] { padding-left: 24px; } .todo-row[data-depth="2"] { padding-left: 48px; } .todo-row[data-depth="3"] { padding-left: 72px; }
+.todo-date { color: var(--accent); font-variant-numeric: tabular-nums; }
+.todo-text a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--selected-line); text-underline-offset: 3px; cursor: pointer; }
+.todo-tick { flex: none; display: grid; place-items: center; width: 28px; height: 30px; cursor: pointer; }
+.todo-tick input { width: 17px; height: 17px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
+.todo-row button { flex: none; width: 28px; height: 30px; padding: 0; border: 0; background: none; color: var(--muted); opacity: 0; }
+.todo-row:hover button, .todo-row:focus-within button, .todo-row button:focus-visible { opacity: .75; }
+.todo-row button:hover { opacity: 1; color: var(--text); }
+.todo-row .todo-remove, .todo-row .todo-add-here { font-size: 19px; line-height: 1; }
+.todo-row .todo-grip { width: 22px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  background: radial-gradient(circle, currentColor 1.15px, transparent 1.5px) 0 0 / 5px 5px content-box; padding: 8px 6px 7px; }
+.todo-row.is-heading { align-items: flex-end; padding-top: 12px; }
+.todo-row.is-heading:first-child { padding-top: 0; }
+.todo-row.is-heading .todo-text { padding-left: 12px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.todo-row.is-heading .todo-add-here { opacity: .75; }
+.todo-row.is-text .todo-text { padding-left: 34px; }
+.todo-row.is-done .todo-text, .todo-row.is-done .todo-date, .todo-row.is-done a { color: var(--muted); text-decoration: line-through; }
+.todo-row.is-done .todo-grip { visibility: hidden; }
+.todo-row.is-new { animation: todo-new 2.6s ease-out; }
+@keyframes todo-new { 0%, 40% { background: #f3e3a7; } }
+.todo-list.is-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.todo-list.is-dragging .todo-row { transition: transform .14s ease; }
+.todo-list.is-dragging .is-held { z-index: 2; transition: none; box-shadow: 0 3px 12px var(--shadow); outline: 1px solid var(--line); }
+.todo-adds { display: flex; gap: 4px; padding: 6px 0 4px 18px; }
+.todo-adds button { padding: 5px 9px; border-color: transparent; background: none; color: var(--muted); font-size: 14.5px; }
+.todo-adds button:hover { color: var(--text); background: var(--hover); }
+.todo-done { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.todo-done summary { padding: 7px 12px; color: var(--muted); font-size: 14px; cursor: pointer; border-radius: 7px; }
+.todo-done summary:hover { color: var(--text); }
+.todo-tools { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 6px; color: var(--muted);
+  background: var(--bg); }
+.todo-tools button { display: inline-flex; padding: 7px; border-color: transparent; }
+.todo-tools button:hover:not(:disabled) { color: var(--text); background: var(--bg3); }
+.todo-tools button:disabled { opacity: .35; cursor: default; }
+#todo-status { margin-left: auto; font-size: 12.5px; text-align: right; }
+#todo-status.is-bad { color: var(--bad); }
+@media (max-width: 760px), (pointer: coarse) {
+  .todo-row { min-height: 40px; font-size: 16px; }
+  .todo-row .todo-text { padding-block: 9px; }
+  .todo-tick { width: 34px; height: 40px; }
+  .todo-tick input { width: 19px; height: 19px; }
+  .todo-row button { width: 38px; height: 40px; }
+  .todo-row .todo-grip { width: 24px; padding: 13px 7px 12px; opacity: .5; }
+  .todo-row .todo-remove { display: none; }
+  .todo-row:focus-within .todo-remove { display: block; }
+  .todo-row.is-heading .todo-text { font-size: 14px; padding-left: 8px; }
+  .todo-row.is-text .todo-text { padding-left: 38px; }
+  .todo-tools button { padding: 11px; }
+  .todo-adds button { min-height: 40px; }
+}
+@media (max-width: 760px) {
+  .mob-title + .mob-menu { margin-left: 2px; }
+  .todo-wrap { padding: 12px 8px 55vh; }
+  .todo-card { padding: 14px 4px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .todo-row.is-new { animation: none; }
+  .todo-list.is-dragging .todo-row { transition: none; }
+}

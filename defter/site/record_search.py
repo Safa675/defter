@@ -43,6 +43,7 @@ NOTE_FILTERS = {
 }
 FACETS = ("origin", "kind", "topic")
 LINKED_NOTES = 5
+TODO_PATH = "personal/lists/todo"  # the owner's own list: it has its own page (todo.py), not a place among the notes
 IS_LOG = "(COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'distillations/%' OR COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'log/%')"
 IS_FILE = "COALESCE(json_extract(e.payload, '$.note_path'), '') LIKE 'files/%'"
 HARNESS_RE = re.compile(r"^[a-z0-9._-]{1,80}$")
@@ -247,6 +248,8 @@ def summary(row: sqlite3.Row) -> dict:
             item["pinned"] = True
         if payload.get("note_path"):
             item["note_path"] = payload["note_path"]
+            if payload["note_path"] == TODO_PATH:
+                item["todo"] = True
     if row["kind"] in SOURCES["chat"]:
         item["harness"] = conversation_harness(payload)
         if payload.get("model"):
@@ -396,7 +399,9 @@ def _where(kinds, terms, note_view, filters, start="", end=""):
         args.append(fts_query(" ".join(terms)))
     is_archived = "COALESCE(json_extract(e.payload, '$.archived'), 0) = 1"
     if note_view == "active":
-        where.extend([f"NOT ({IS_LOG})", f"NOT ({IS_FILE})", f"NOT ({is_archived})"])
+        where.extend([f"NOT ({IS_LOG})", f"NOT ({IS_FILE})", f"NOT ({is_archived})",
+                      "COALESCE(json_extract(e.payload, '$.note_path'), '') != ?"])
+        args.append(TODO_PATH)
     elif note_view == "files":
         where.extend(["e.kind='brain_note'", IS_FILE])
     elif note_view == "archive":

@@ -29,6 +29,18 @@ keyword and date. Select a result to see the original indexed record, with the
 matching passage highlighted and its source shown. The frontend reads from the
 selected local SQLite database.
 
+Open **Todo** at `http://localhost:3050/#todo` for the owner's own list. It works like a
+Google Keep checklist: click a line and type, Enter adds an item, Backspace removes an empty
+one, items are dragged by their handle, and ticked ones move to a completed section. There is
+no save button. The list is one Markdown file, `notes/personal/lists/todo.md` in the vault
+selected by `BRAIN_REPO`: `- [ ]` items under `##` headings, which agents may edit directly.
+
+- Every pause in typing writes the file. The commit follows 10 seconds after the last change,
+  or after 60 seconds of steady editing.
+- A save is refused if the file changed since the page read it. The page then combines both
+  versions line by line and saves again. A line reworded on both sides is kept twice.
+- An edit the server could not take stays in the browser until it can.
+
 **Notlar** brings together Second Brain Markdown notes and locally imported
 Google Keep notes. To refresh Keep from a Takeout export, run
 `uv run python -m defter life-unpack <takeout.zip>` and then your local

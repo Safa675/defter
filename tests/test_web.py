@@ -305,7 +305,7 @@ PROTECTED = ["/", "/index.html", "/static/app.js", "/static/style.css", "/static
              "/static/records.js", "/static/macros.js", "/static/mail.js", "/static/connections.js",
              "/api/macros", "/static/blood-pressure.js", "/api/bp", "/static/progress.js", "/api/progress",
              "/static/career.js", "/api/career", "/api/progress/photo?name=a.jpg", "/api/mail", "/api/mail/1", "/api/connections",
-             "/api/event/1", "/olmayan"]
+             "/api/event/1", "/api/todo", "/static/todo.js", "/static/todo-model.js", "/olmayan"]
 
 
 def test_nothing_without_session(server):
@@ -457,7 +457,7 @@ def test_login_flow(server):
     cookie = sc.split(";")[0]
     for p in PROTECTED[:-1]:
         if p in ("/api/person/k000000000001", "/api/event/1", "/api/thumb/1", "/api/records/1", "/api/mail/1",
-                 "/api/progress/photo?name=a.jpg", "/api/person-strip?id=k000000000001&from=2024-01-01&to=2024-02-01"):
+                 "/api/todo", "/api/progress/photo?name=a.jpg", "/api/person-strip?id=k000000000001&from=2024-01-01&to=2024-02-01"):
             continue
         r2, _ = req(server, "GET", p, headers={"Cookie": cookie})
         assert r2.status == 200, p

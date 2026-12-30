@@ -36,7 +36,7 @@ from defter.mail import application_texts
 from defter.timeline import db
 from defter.site import auth as authmod
 from defter.site import (activities, blood_pressure, brain_checks, career, connections, health, macros, mail_view,
-                         note_editor, progress, protocol, record_search)
+                         note_editor, progress, protocol, record_search, todo)
 from defter.site.data import NotSynthetic, Store
 from defter.site.people import Pages
 
@@ -48,7 +48,7 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
                 "career.js": "text/javascript", "timeline-extras.js": "text/javascript",
                 "activities.js": "text/javascript", "i18n-sources.js": "text/javascript",
-                "brain-checks.js": "text/javascript"}
+                "brain-checks.js": "text/javascript", "todo-model.js": "text/javascript", "todo.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 THUMB_SIZES = (240, 720)
 undo_lock = threading.Lock()
@@ -147,6 +147,7 @@ class App:
         self.auth = auth or authmod.Auth()
         self.origins = allowed_origins()
         self.saves = Saves()
+        self.todo_commit = todo.LateCommit()
 
 
 def make_handler(app: App):
@@ -159,6 +160,8 @@ def make_handler(app: App):
         def log_request(self, code="-", size="-"):
             # sorgu dizesi (arama kelimesi, kişi adı) loglanmaz
             path = urlsplit(self.path).path
+            if path == "/api/todo" and self.command == "GET" and code == 200:
+                return  # an open todo page asks every few seconds
             dur = (time.monotonic() - getattr(self, "_t0", time.monotonic())) * 1000
             sys.stderr.write(f"{self.command} {path} {code} {dur:.0f}ms\n")
 
@@ -326,7 +329,7 @@ def make_handler(app: App):
             self._t0 = time.monotonic()
             path = urlsplit(self.path).path
             sync = path == "/api/whatsapp-web/sync"
-            note_write = path in ("/api/notes/save", "/api/notes/create")
+            note_write = path in ("/api/notes/save", "/api/notes/create", "/api/todo")
             limit = WA_SYNC_BODY_LIMIT if sync else (NOTE_EDIT_BODY_LIMIT if note_write else 65536)
             self._body = self.read_body(limit=limit)
             if not app.saves.begin():
@@ -574,6 +577,8 @@ def make_handler(app: App):
                         {name: q.get(name, "") for name in record_search.NOTE_FILTERS},
                     )
                 return self.json(result)
+            if path == "/api/todo":
+                return self.note_change(lambda vault: todo.read(vault, q.get("sha256", "")))
             if path == "/api/notes/source":
                 vault = self.private_vault()
                 if not vault:
@@ -670,6 +675,8 @@ def make_handler(app: App):
                 return self.brain_change(lambda vault: brain_checks.correct_decision(vault, str(d["id"]), verdict=str(d["verdict"])))
             if path == "/api/brain/decisions/remove":
                 return self.brain_change(lambda vault: brain_checks.correct_decision(vault, str(d["id"]), removed=bool(d["removed"])))
+            if path == "/api/todo":
+                return self.note_change(lambda vault: self.save_todo(vault, d["body"], d["sha256"]))
             if path == "/api/notes/save":
                 return self.note_change(lambda vault: note_editor.save_note(
                     s.db_path, vault, int(d["id"]), str(d["key"]), d["body"],
@@ -687,8 +694,13 @@ def make_handler(app: App):
                 ))
             return self.json({"error": "yok"}, 404)
 
+        def save_todo(self, vault: Path, body: str, sha256: str) -> dict:
+            saved = todo.save(vault, body, sha256)
+            app.todo_commit.later(lambda: todo.commit(app.store.db_path, vault))
+            return saved
+
         def note_change(self, make):
-            """Save/create/toggle a curated note in the vault and update the live index."""
+            """Read or change a curated note in the vault. A refusal names its reason, so that the page can explain it."""
             vault = self.private_vault()
             if not vault:
                 return self.json({"error": "missing"}, 404)
@@ -818,6 +830,7 @@ def serve(host: str, port: int):
         httpd.server_close()
         if not app.saves.stop(STOP_SECONDS):
             sys.stderr.write(f"cfv-site: a save was still running after {STOP_SECONDS} s; stopped anyway\n")
+        app.todo_commit.run()
 
 
 def main(argv=None):

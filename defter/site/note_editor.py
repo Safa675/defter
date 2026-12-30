@@ -194,6 +194,17 @@ def read_current(db_path: Path, conn: sqlite3.Connection, vault: Path | None, ev
     return item
 
 
+def index_file(db_path: Path, vault: Path, note_path: str) -> None:
+    """Bring the indexed copy of the note at a vault path up to date with its file."""
+    with closing(timeline_db.open_ro(db_path)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(record_search.SELECT + " WHERE e.kind='brain_note'"
+                           " AND json_extract(e.payload, '$.note_path') = ?", (note_path,)).fetchone()
+        newer = _disk_fields(row, vault) if row is not None else None
+    if newer:
+        _index_edit(db_path, row["id"], record_search.source_key(row), newer, wait=2)
+
+
 def _update_db_row(db_path: Path, vault: Path, event_id: int, key: str, path: Path,
                    meta: dict[str, str], body: str) -> dict:
     """Index a note the site just wrote, and return it as the page shows it."""

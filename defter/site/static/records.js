@@ -829,6 +829,11 @@ function setupRecordView(tab, prefix) {
     try {
       const item = await api(`/api/records/${record.id}?${params}`, { signal: request.signal });
       if (request.signal.aborted) return;
+      if (item.todo) {   // the todo is edited on its own page
+        hideDetail();
+        location.hash = '#todo';
+        return;
+      }
       renderRecordDetail(item, record, query);
     } catch (error) {
       if (!request.signal.aborted) body.textContent = t('records.open_error');
