@@ -27,6 +27,19 @@ assert.equal(M.withDone('- [ ] a [x] b', true), '- [x] a [x] b');
 assert.deepEqual(M.read(M.fromBody('```\n- [ ] code\n# no\n```\n- [ ] yes')).map(p => p.kind), ['text', 'text', 'text', 'text', 'task']);
 assert.equal(M.toBody(add(M.fromBody(FILE), 'milk', '- [ ] ')), FILE, 'an empty new item is not written');
 
+// Every title starts a list of its own.
+{
+  const two = M.fromBody('# A\n\n## Dated\n- [ ] a\n\n# B\n\n## Dated\n- [ ] b\n'), [a, b] = M.lists(two);
+  assert.deepEqual([a.from, a.to, b.from, b.to], [0, 5, 5, two.length]);
+  assert.deepEqual([a.id, b.id], [two[0].id, two[5].id]);
+  assert.equal(M.toBody(M.move(two, two[3].id, two[8].id)), '# A\n\n## Dated\n\n# B\n\n## Dated\n- [ ] b\n- [ ] a\n');
+  assert.deepEqual(M.lists(M.fromBody('- [ ] x\n# A\n')).map(l => [l.id === null, l.from, l.to]), [[true, 0, 1], [false, 1, 3]]);
+  assert.equal(M.lists(M.fromBody(''))[0].id, null);
+  // A new item there goes under the same heading of the same list.
+  const r = both(l => set(l, '] a', '] a!'), '# A\n\n## Dated\n- [ ] a\n\n# B\n\n## Dated\n- [ ] b\n- [ ] agent\n', M.toBody(two));
+  assert.equal(r.body, '# A\n\n## Dated\n- [ ] a!\n\n# B\n\n## Dated\n- [ ] b\n- [ ] agent\n');
+}
+
 // An item moves with the lines that belong to it.
 const nested = M.fromBody('- [ ] a\n  - [ ] a1\n- [ ] b\n');
 assert.equal(M.toBody(M.move(nested, nested[0].id, nested[2].id)), '- [ ] b\n- [ ] a\n  - [ ] a1\n');
@@ -85,7 +98,7 @@ function edit(lines, who) {
 }
 for (let run = 0; run < 4000; run++) {
   const items = Array.from({ length: rand(12) }, (_, i) => `- [${rand(3) ? ' ' : 'x'}] thing number ${i} ${'abcdef'[rand(6)].repeat(4)}`);
-  items.splice(rand(items.length + 1), 0, '', '## Second');
+  items.splice(rand(items.length + 1), 0, '', ...(run % 2 ? ['# U', '', '## First'] : ['## Second']));
   const base = M.fromBody(['# T', '', '## First', ...items, ''].join('\n'));
   const mine = edit(base, 'mine'), theirs = M.toBody(edit(base, 'their'));
   const next = M.adopt(base, theirs, mine), merged = M.merge(base, mine, next), body = M.toBody(merged.lines), at = `run ${run}`;

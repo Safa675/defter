@@ -1,11 +1,10 @@
 'use strict';
 
-/* The todo page: one card in which every line is editable in place and saved by itself.
-   The list is lines of one Markdown file (see defter/site/todo.py); todo-model.js knows how to read and combine them. */
+/* The todo page: a card for each list, in which every line is editable in place and saved by itself.
+   The lists are lines of one Markdown file, and each `# ` title starts a new one (see defter/site/todo.py); todo-model.js knows how to read and combine them. */
 (() => {
   const M = TodoModel;
-  const page = $('#todo'), card = $('#todo-card'), nameEl = $('#todo-name'), openEl = $('#todo-open'), doneEl = $('#todo-done');
-  const doneBox = $('#todo-done-box'), doneCount = $('#todo-done-count'), statusEl = $('#todo-status'), noticeEl = $('#todo-notice');
+  const page = $('#todo'), board = $('#todo-cards'), statusEl = $('#todo-status'), noticeEl = $('#todo-notice');
   const undoBtn = $('#todo-undo'), redoBtn = $('#todo-redo'), tools = $('#todo-tools'), failEl = $('#todo-fail');
   const DONE_KEY = 'defter.todoDoneOpen', UNSAVED_KEY = 'defter.todoUnsaved';
   const POLL_MS = 3000, TYPING_MS = 700, CHANGE_MS = 200, HISTORY = 200;
@@ -21,8 +20,11 @@
   let lost = [];           // saves that got no answer: the file may hold any of them
   let timer = null, pollTimer = null;
   let past = [], future = [], typing = null;
+  let doneOpen = true;     // completed items are shown
+  try { doneOpen = localStorage.getItem(DONE_KEY) !== '0'; } catch {}
   let pointerDown = false, dragging = false, composing = false;
   const rows = new Map();  // line id -> its element
+  const cards = new Map(); // id of a list's title (null: no title) -> its card
 
   const dirty = () => lines !== null && M.toBody(lines) !== M.toBody(base);
   const active = () => !page.hidden && document.visibilityState === 'visible';
@@ -152,6 +154,30 @@
     return row;
   }
 
+  const cardOf = el => [...cards.values()].find(c => c.el.contains(el));
+
+  function cardFor(id) {
+    if (cards.has(id)) return cards.get(id);
+    const make = (tag, cls) => Object.assign(document.createElement(tag), { className: cls });
+    const c = { id, el: make('article', 'todo-card'), name: textBox(t('title_label')), open: make('div', 'todo-list'),
+      done: make('div', 'todo-list'), box: make('details', 'todo-done'), count: document.createElement('summary') };
+    const title = make('h1', 'todo-title'), adds = make('div', 'todo-adds');
+    title.append(c.name);
+    for (const [cls, key] of [['todo-add', 'add'], ['todo-add-heading', 'add_heading']]) {
+      const el = make('button', cls), plus = document.createElement('span');
+      el.type = 'button';
+      plus.textContent = '+';
+      plus.setAttribute('aria-hidden', 'true');
+      el.append(plus, ` ${key === 'add' ? t('add') : t('add_heading')}`);
+      adds.append(el);
+    }
+    c.box.open = doneOpen;
+    c.box.append(c.count, c.done);
+    c.el.append(title, c.open, adds, c.box);
+    cards.set(id, c);
+    return c;
+  }
+
   function place(list, wanted) {
     const keep = new Set(wanted);
     for (const el of [...list.children]) if (!keep.has(el)) el.remove();
@@ -159,34 +185,35 @@
   }
 
   function render() {
-    const kinds = M.read(lines), open = [], done = [], at = caret(), focused = document.activeElement;
-    let title = null;
-    lines.forEach((line, i) => {
-      const p = kinds[i];
-      if (p.kind === 'blank') return;
-      if (p.kind === 'title') title = [line, p];
-      else (p.done ? done : open).push(rowFor(line, p));
+    const kinds = M.read(lines), at = caret(), focused = document.activeElement;
+    const drawn = M.lists(lines).map(({ id, from, to }) => {
+      const c = cardFor(id), open = [], done = [];
+      for (let i = from; i < to; i++) {
+        if (kinds[i].kind !== 'blank' && kinds[i].kind !== 'title') (kinds[i].done ? done : open).push(rowFor(lines[i], kinds[i]));
+      }
+      const name = id === null ? t('title') : kinds[from].text;
+      c.name.contentEditable = id === null ? 'false' : PLAIN;
+      c.name.dataset.line = id ?? -1;
+      const retyping = c.name === document.activeElement && !plain(c.name).trim();
+      if (plain(c.name) !== name && !retyping) c.name.textContent = name;
+      c.box.hidden = !done.length;
+      c.count.textContent = t(done.length === 1 ? 'done_one' : 'done_many', { n: done.length });
+      return { c, open, done };
     });
-    const live = new Set([...open, ...done]);
+    place(board, drawn.map(({ c }) => c.el));
+    for (const { c, open, done } of drawn) { place(c.open, open); place(c.done, done); }
+    const shown = new Set(drawn.map(({ c }) => c)), live = new Set(drawn.flatMap(({ open, done }) => [...open, ...done]));
+    for (const [id, c] of cards) if (!shown.has(c)) cards.delete(id);
     for (const [id, row] of rows) if (!live.has(row)) { row.remove(); rows.delete(id); }
-    place(openEl, open);
-    place(doneEl, done);
-    nameEl.contentEditable = title ? PLAIN : 'false';
-    nameEl.dataset.line = title ? title[0].id : -1;
-    const name = title ? title[1].text : t('title');
-    const retyping = nameEl === document.activeElement && !plain(nameEl).trim();
-    if (plain(nameEl) !== name && !retyping) nameEl.textContent = name;
-    doneBox.hidden = !done.length;
-    doneCount.textContent = t(done.length === 1 ? 'done_one' : 'done_many', { n: done.length });
     undoBtn.disabled = !past.length;
     redoBtn.disabled = !future.length;
-    card.hidden = tools.hidden = false;
+    board.hidden = tools.hidden = false;
     failEl.hidden = true;
     // Moving an element drops its focus, and new text drops the caret.
     if (at && at.el.isConnected) {
       const size = plain(at.el).length, now = caret();
       if (!now || now.el !== at.el || now.start !== Math.min(at.start, size)) putCaret(at.el, Math.min(at.start, size));
-    } else if (focused !== document.activeElement && focused.isConnected && card.contains(focused)) focused.focus({ preventScroll: true });
+    } else if (focused !== document.activeElement && focused.isConnected && board.contains(focused)) focused.focus({ preventScroll: true });
     showStatus();
   }
 
@@ -255,15 +282,21 @@
     focusLine(item.id, 0);
   }
 
-  function addAtEnd() {
-    const at = M.lastFilled(lines), onlyTitle = M.read(lines)[at - 1]?.kind === 'title';
+  /** Where a new line goes at the end of a list: after its last line that is not blank. */
+  function endOf(c) {
+    const { from, to } = M.lists(lines).find(l => l.id === c.id);
+    return from + M.lastFilled(lines.slice(from, to));
+  }
+
+  function addAtEnd(c) {
+    const at = endOf(c), onlyTitle = M.read(lines)[at - 1]?.kind === 'title';
     const item = newItem();
     change(insert(at, ...(onlyTitle ? [M.line('', { pad: item.id })] : []), item));
     focusLine(item.id, 0);
   }
 
-  function addHeading() {
-    const at = M.lastFilled(lines), heading = M.line('## ', { touched: true });
+  function addHeading(c) {
+    const at = endOf(c), heading = M.line('## ', { touched: true });
     change(insert(at, M.line('', { pad: heading.id }), heading));
     focusLine(heading.id, 0);
   }
@@ -281,7 +314,7 @@
     if (dirty()) later(CHANGE_MS);
   }
 
-  const visible = () => [nameEl, ...[...openEl.children, ...(doneBox.open ? doneEl.children : [])].map(r => r.querySelector('.todo-text'))]
+  const visible = () => [...board.querySelectorAll('.todo-text')].filter(el => !el.closest('.todo-done:not([open])'))
     .filter(el => el.isContentEditable);
   function neighbour(el, step) {
     const all = visible();
@@ -293,7 +326,7 @@
     if (p.done || p.code) return;
     if (p.kind === 'title') {
       const next = neighbour(el, 1);
-      return next ? putCaret(next, 0) : addAtEnd();
+      return next && cardOf(next) === cardOf(el) ? putCaret(next, 0) : addAtEnd(cardOf(el));
     }
     if (p.kind === 'heading') return addItem(at + 1);
     const indent = p.kind === 'task' ? indentOf(id) : '';
@@ -305,11 +338,16 @@
 
   function backspaceAtStart(el) {
     const id = idOf(el), p = kindAt(id), text = plain(el), before = neighbour(el, -1);
-    if (p.kind === 'title' || p.code) return;
+    if (p.code) return;
+    if (p.kind === 'title') {   // a list goes only once it is empty
+      const c = cardOf(el);
+      if (text || c.open.children.length || c.done.children.length || cards.size < 2) return;
+      return change(removeLine(id));
+    }
     if (!text) {
       change(removeLine(id));
       if (before) putCaret(before, 'end');
-      else openEl.querySelector('.todo-text') && putCaret(openEl.querySelector('.todo-text'), 0);
+      else if (visible()[0]) putCaret(visible()[0], 0);
       return;
     }
     if (p.kind === 'heading' || p.done || !before) return;
@@ -340,9 +378,9 @@
     focusLine(last ? last.id : id);
   }
 
-  /** Move an item one visible place up or down (Alt+arrow). */
+  /** Move an item one visible place up or down in its list (Alt+arrow). */
   function nudge(el, step) {
-    const id = idOf(el), all = [...openEl.children].map(r => Number(r.dataset.line)), at = all.indexOf(id);
+    const id = idOf(el), all = [...cardOf(el).open.children].map(r => Number(r.dataset.line)), at = all.indexOf(id);
     if (at < 0 || kindAt(id).kind === 'heading') return;
     const own = new Set(lines.slice(index(id), M.blockEnd(lines, index(id))).map(l => l.id)), rest = all.filter(x => !own.has(x));
     moveTo(id, rest, at + step);
@@ -388,7 +426,7 @@
     return true;
   }
 
-  card.addEventListener('keydown', event => {
+  board.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229) return;   // a phone keyboard: beforeinput below handles it
     const mod = event.ctrlKey || event.metaKey, key = event.key.toLowerCase(), el = textOf(event.target);
     if (mod && !event.altKey && (key === 'z' || key === 'y')) {
@@ -415,7 +453,7 @@
     if (handled) event.preventDefault();
   });
 
-  card.addEventListener('beforeinput', event => {
+  board.addEventListener('beforeinput', event => {
     const el = textOf(event.target), at = caret();
     if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
       event.preventDefault();
@@ -430,11 +468,11 @@
       backspaceAtStart(el);
     }
   });
-  card.addEventListener('input', event => { const el = textOf(event.target); if (el) type(el); });
-  card.addEventListener('compositionstart', () => { composing = true; });
-  card.addEventListener('compositionend', () => { composing = false; });
+  board.addEventListener('input', event => { const el = textOf(event.target); if (el) type(el); });
+  board.addEventListener('compositionstart', () => { composing = true; });
+  board.addEventListener('compositionend', () => { composing = false; });
 
-  card.addEventListener('paste', event => {
+  board.addEventListener('paste', event => {
     const el = textOf(event.target), at = caret(), raw = event.clipboardData?.getData('text/plain') || '';
     if (!el || !at) return;
     const p = kindAt(at.id), many = raw.split(/\r?\n/).filter(x => x.trim()).length > 1;
@@ -446,16 +484,16 @@
       document.execCommand('insertText', false, raw.replace(/\s*[\r\n]+\s*/g, ' ').trim());
     }
   });
-  card.addEventListener('drop', event => event.preventDefault());
+  board.addEventListener('drop', event => event.preventDefault());
 
-  card.addEventListener('focusout', event => {
+  board.addEventListener('focusout', event => {
     const el = textOf(event.target);
     composing = false;
     if (!el) return;
     setTimeout(async () => {
       await idle();
       if (!document.hasFocus() || document.activeElement === el || !lines) return;
-      if (el === nameEl) render();
+      if (el.closest('.todo-title')) render();
       else if (el.isConnected && el.dataset.drawn !== plain(el)) decorate(el, plain(el));
       sweep();
     }, 0);
@@ -465,7 +503,7 @@
   for (const name of ['pointerup', 'pointercancel']) {
     window.addEventListener(name, () => setTimeout(() => { pointerDown = false; }, 60), true);
   }
-  card.addEventListener('pointerdown', event => {
+  board.addEventListener('pointerdown', event => {
     pointerDown = true;
     const grip = event.target.closest('.todo-grip');
     if (grip) drag(event, grip.closest('.todo-row'));
@@ -475,18 +513,18 @@
     const link = event.target.closest?.('.todo-text a');
     return link && (event.ctrlKey || event.metaKey || document.activeElement !== textOf(link)) ? link : null;
   };
-  card.addEventListener('mousedown', event => { if (event.button === 0 && linkToOpen(event)) event.preventDefault(); });
-  card.addEventListener('click', event => {
+  board.addEventListener('mousedown', event => { if (event.button === 0 && linkToOpen(event)) event.preventDefault(); });
+  board.addEventListener('click', event => {
     const link = linkToOpen(event);
     if (event.target.closest('.todo-text a')) event.preventDefault();
     if (link) return window.open(link.href, '_blank', 'noopener');
     const row = event.target.closest('.todo-row'), id = row && Number(row.dataset.line);
     if (event.target.closest('.todo-remove')) change(removeLine(id));
     else if (event.target.closest('.todo-add-here')) addItem(index(id) + 1);
-    else if (event.target.closest('#todo-add')) addAtEnd();
-    else if (event.target.closest('#todo-add-heading')) addHeading();
+    else if (event.target.closest('.todo-add')) addAtEnd(cardOf(event.target));
+    else if (event.target.closest('.todo-add-heading')) addHeading(cardOf(event.target));
   });
-  card.addEventListener('change', event => {
+  board.addEventListener('change', event => {
     const row = event.target.closest('.todo-row');
     if (!row || event.target.type !== 'checkbox') return;
     const id = Number(row.dataset.line), wanted = event.target.checked;
@@ -495,11 +533,12 @@
   undoBtn.addEventListener('click', undo);
   redoBtn.addEventListener('click', redo);
 
-  /** The held item follows the pointer and the others make room; the list itself changes only on release. */
+  /** The held item follows the pointer and the others make room; the list itself changes only on release.
+      Over another list the item keeps following, and a line shows where it would land there. */
   function drag(event, row) {
     if (event.button || dragging) return;
     event.preventDefault();
-    const id = Number(row.dataset.line), all = [...openEl.children], from = all.indexOf(row);
+    const id = Number(row.dataset.line), home = cardOf(row), all = [...home.open.children], from = all.indexOf(row);
     if (from < 0) return;
     if (textOf(document.activeElement)) document.activeElement.blur();
     const own = new Set(lines.slice(index(id), M.blockEnd(lines, index(id))).map(l => l.id));
@@ -507,21 +546,37 @@
     while (all[from + size] && own.has(Number(all[from + size].dataset.line))) size++;
     const held = all.slice(from, from + size), boxes = all.map(r => { const b = r.getBoundingClientRect(); return { top: b.top, height: b.height }; });
     const height = held.reduce((sum, _, i) => sum + boxes[from + i].height, 0);
-    const startY = event.clientY, startScroll = page.scrollTop;
-    let y = startY, to = from, frame = 0;
+    const startX = event.clientX, startY = event.clientY, startScroll = page.scrollTop;
+    let x = startX, y = startY, to = from, frame = 0, away = null;
     dragging = true;
     event.target.setPointerCapture?.(event.pointerId);
-    openEl.classList.add('is-dragging');
+    home.open.classList.add('is-dragging');
     held.forEach(r => r.classList.add('is-held'));
 
+    const mark = next => {
+      for (const c of cards.values()) c.el.classList.toggle('is-target', c === next?.card);
+      for (const r of board.querySelectorAll('.is-before, .is-after')) r.classList.remove('is-before', 'is-after');
+      if (next?.before) next.before.classList.add('is-before');
+      else if (next?.after) next.after.classList.add('is-after');
+      away = next;
+    };
+    const elsewhere = () => {
+      const inside = b => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+      const other = [...cards.values()].find(c => c !== home && inside(c.el.getBoundingClientRect()));
+      if (!other) return null;
+      const there = [...other.open.children], at = there.findIndex(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
+      return { card: other, before: at < 0 ? null : there[at], after: at < 0 ? there.at(-1) || null : there[at - 1] || null };
+    };
     const update = () => {
+      mark(elsewhere());
       const dy = y - startY + page.scrollTop - startScroll, top = boxes[from].top + dy, bottom = top + height;
       to = from;
-      for (let i = from + size; i < all.length; i++) if (bottom > boxes[i].top + boxes[i].height / 2) to = i - size + 1;
-      for (let i = from - 1; i >= 0; i--) if (top < boxes[i].top + boxes[i].height / 2) to = i;
+      if (!away) for (let i = from + size; i < all.length; i++) if (bottom > boxes[i].top + boxes[i].height / 2) to = i - size + 1;
+      if (!away) for (let i = from - 1; i >= 0; i--) if (top < boxes[i].top + boxes[i].height / 2) to = i;
       all.forEach((r, i) => {
         const shift = held.includes(r) ? dy : i >= from + size && i - size < to ? -height : i < from && i >= to ? height : 0;
-        r.style.transform = shift ? `translateY(${shift}px)` : '';
+        const aside = away && held.includes(r) ? x - startX : 0;
+        r.style.transform = shift || aside ? `translate(${aside}px, ${shift}px)` : '';
       });
     };
     const scroll = () => {
@@ -529,17 +584,22 @@
       if (up > 0 || down > 0) { page.scrollTop += up > 0 ? -Math.min(14, up / 4) : Math.min(14, down / 4); update(); }
       frame = requestAnimationFrame(scroll);
     };
-    const move = e => { if (e.pointerId === event.pointerId) { y = e.clientY; update(); } };
+    const move = e => { if (e.pointerId === event.pointerId) { x = e.clientX; y = e.clientY; update(); } };
     const finish = keep => {
       cancelAnimationFrame(frame);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('keydown', escape, true);
-      openEl.classList.remove('is-dragging');
+      const target = away;
+      mark(null);
+      home.open.classList.remove('is-dragging');
       all.forEach(r => { r.classList.remove('is-held'); r.style.transform = ''; });
       dragging = false;
-      if (keep && to !== from) moveTo(id, all.filter(r => !held.includes(r)).map(r => Number(r.dataset.line)), to);
+      if (keep && target) {
+        const line = r => r && Number(r.dataset.line), after = target.after ? line(target.after) : target.before ? null : target.card.id;
+        change(l => M.move(l, id, after, line(target.before)));
+      } else if (keep && to !== from) moveTo(id, all.filter(r => !held.includes(r)).map(r => Number(r.dataset.line)), to);
     };
     const up = e => { if (e.pointerId === event.pointerId) finish(true); };
     const cancel = e => { if (e.pointerId === event.pointerId) finish(false); };
@@ -576,6 +636,9 @@
       const row = rows.get(old);
       rows.delete(old);
       if (row) { row.dataset.line = id; rows.set(id, row); }
+      const c = cards.get(old);
+      cards.delete(old);
+      if (c) { c.id = id; cards.set(id, c); }
       if (typing?.id === old) typing.id = id;
     }
     base = next;
@@ -700,8 +763,12 @@
   }
 
   // ---------------------------------------------------------------- start
-  try { doneBox.open = localStorage.getItem(DONE_KEY) !== '0'; } catch {}
-  doneBox.addEventListener('toggle', () => { try { localStorage.setItem(DONE_KEY, doneBox.open ? '1' : '0'); } catch {} });
+  board.addEventListener('toggle', event => {   // one setting for all lists; toggle does not bubble
+    if (event.target.open === doneOpen) return;
+    doneOpen = event.target.open;
+    for (const c of cards.values()) c.box.open = doneOpen;
+    try { localStorage.setItem(DONE_KEY, doneOpen ? '1' : '0'); } catch {}
+  }, true);
   $('#mob-todo').addEventListener('click', () => setTab('todo'));
   document.addEventListener('defter:tab', event => { if (event.detail === 'todo') poll(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); else poll(); });
@@ -710,7 +777,8 @@
   window.addEventListener('online', () => { if (dirty()) save(); });
   window.addEventListener('defter:lang', () => {
     if (!lines) return;
-    for (const row of rows.values()) delete row.dataset.kind;   // labels are drawn with the row
+    for (const row of rows.values()) delete row.dataset.kind;   // labels are drawn with the row and the card
+    cards.clear();
     render();
   });
 })();

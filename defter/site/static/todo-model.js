@@ -26,19 +26,17 @@ globalThis.TodoModel = (() => {
     return { kind: 'text', indent: raw.match(/^\s*/)[0].replace(/\t/g, '    ').length, text: shown(raw.trim()) };
   }
 
-  /** What each line is, in its place: the first line may be the title, and nothing in a code block is a task. */
+  /** What each line is, in its place: every `# ` line is the title of a list, and nothing in a code block is a task. */
   function read(lines) {
-    let fenced = false, first = true;
+    let fenced = false;
     return lines.map(({ raw }) => {
       const p = parse(raw), fence = FENCE.test(raw);
       if (p.kind === 'blank') return p;
-      const top = first;
-      first = false;
       if (fence || fenced) {
         if (fence) fenced = !fenced;
         return { kind: 'text', indent: 0, text: raw, code: true };
       }
-      return top && /^# /.test(raw) ? { ...p, kind: 'title' } : p;
+      return /^# /.test(raw) ? { ...p, kind: 'title' } : p;
     });
   }
 
@@ -232,7 +230,15 @@ globalThis.TodoModel = (() => {
     rest.splice(to, 0, ...block);
     return rest;
   }
+  /** Where each list starts and ends. Lines above the first title are a list without a name (`id` null). */
+  function lists(lines) {
+    const kinds = read(lines), out = [];
+    kinds.forEach((p, i) => { if (p.kind === 'title') out.push({ id: lines[i].id, from: i }); });
+    const top = out.length ? out[0].from : lines.length;
+    if (!out.length || kinds.slice(0, top).some(p => p.kind !== 'blank')) out.unshift({ id: null, from: 0 });
+    return out.map((list, i) => ({ ...list, to: out[i + 1]?.from ?? lines.length }));
+  }
   const lastFilled = lines => { let at = lines.length; while (at > 0 && !lines[at - 1].raw.trim()) at--; return at; };
 
-  return { line, parse, read, withText, withDone, fromBody, toBody, written, draft, adopt, merge, indexOf, blockEnd, move, lastFilled };
+  return { line, parse, read, withText, withDone, fromBody, toBody, written, draft, adopt, merge, indexOf, blockEnd, move, lists, lastFilled };
 })();

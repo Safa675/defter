@@ -1,4 +1,4 @@
-"""The owner's todo: one Markdown file that the page edits in place while agents edit the same file directly.
+"""The owner's todo lists: one Markdown file, a `# ` title for each list, that the page edits in place while agents edit the same file directly.
 
 The page saves by itself after each change. A save names the version of the file it started from and is refused if the
 file is no longer that version; the page then combines both sides (todo-model.js) and saves again. The file is written

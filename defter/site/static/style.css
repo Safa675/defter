@@ -1435,9 +1435,11 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .check-error { color: var(--bad); }
 .check-undone .check-head strong, .check-undone dd { color: var(--muted); text-decoration: none; }
 
-/* Todo: one card like a Google Keep note, every line editable in place. */
+/* Todo: a card for each list, like Google Keep notes, every line editable in place. */
 #todo { overflow-y: auto; scroll-padding-block: 12px 64px; }
-.todo-wrap { width: min(100%, 680px); margin: 0 auto; padding: var(--page-top) 24px 45vh; }
+.todo-wrap { width: min(100%, 1240px); margin: 0 auto; padding: var(--page-top) 24px 45vh; }
+.todo-wrap:has(.todo-card:only-child) { width: min(100%, 680px); }
+.todo-cards:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; align-items: start; }
 .todo-card { padding: 18px 10px 12px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 1px 2px var(--shadow), 0 4px 14px var(--shadow); }
 .todo-text { outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
@@ -1469,6 +1471,9 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
 .todo-list.is-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .todo-list.is-dragging .todo-row { transition: transform .14s ease; }
 .todo-list.is-dragging .is-held { z-index: 2; transition: none; box-shadow: 0 3px 12px var(--shadow); outline: 1px solid var(--line); }
+.todo-card.is-target { border-color: var(--accent); }
+.todo-row.is-before { box-shadow: 0 -2px 0 var(--accent); }
+.todo-row.is-after { box-shadow: 0 2px 0 var(--accent); }
 .todo-adds { display: flex; gap: 4px; padding: 6px 0 4px 18px; }
 .todo-adds button { padding: 5px 9px; border-color: transparent; background: none; color: var(--muted); font-size: 14.5px; }
 .todo-adds button:hover { color: var(--text); background: var(--hover); }
@@ -1500,6 +1505,7 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   .mob-title + .mob-menu { margin-left: 2px; }
   .todo-wrap { padding: 12px 8px 55vh; }
   .todo-card { padding: 14px 4px 8px; }
+  .todo-cards:not([hidden]) { gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .todo-row.is-new { animation: none; }

@@ -33,7 +33,8 @@ Open **Todo** at `http://localhost:3050/#todo` for the owner's own list. It work
 Google Keep checklist: click a line and type, Enter adds an item, Backspace removes an empty
 one, items are dragged by their handle, and ticked ones move to a completed section. There is
 no save button. The list is one Markdown file, `notes/personal/lists/todo.md` in the vault
-selected by `BRAIN_REPO`: `- [ ]` items under `##` headings, which agents may edit directly.
+selected by `BRAIN_REPO`: each `# ` title starts a list with its own card, and the `- [ ]` items
+stand under its `##` headings. Agents may edit it directly. Items can be dragged between lists.
 
 - Every pause in typing writes the file. The commit follows 10 seconds after the last change,
   or after 60 seconds of steady editing.

@@ -126,22 +126,11 @@
     <div class="hint" data-i18n="tl.hint">scroll: zoom · drag: pan · click: details · double-click: zoom to period</div>
   </section>
 
-  <section id="todo" class="view" aria-labelledby="todo-name" hidden>
+  <section id="todo" class="view" data-i18n-aria="nav.todo" aria-label="Todo" hidden>
     <div class="todo-wrap">
       <p id="todo-fail" class="muted" role="status" hidden></p>
-      <div id="todo-card" class="todo-card" hidden>
-        <h1 class="todo-title"><div id="todo-name" class="todo-text" role="textbox" spellcheck="false" data-i18n-aria="todo.title_label" aria-label="Name of the list"></div></h1>
-        <p id="todo-notice" class="todo-notice" role="status" hidden></p>
-        <div id="todo-open" class="todo-list"></div>
-        <div class="todo-adds">
-          <button id="todo-add" type="button"><span aria-hidden="true">+</span> <span data-i18n="todo.add">List item</span></button>
-          <button id="todo-add-heading" type="button"><span aria-hidden="true">+</span> <span data-i18n="todo.add_heading">Heading</span></button>
-        </div>
-        <details id="todo-done-box" class="todo-done" open hidden>
-          <summary id="todo-done-count"></summary>
-          <div id="todo-done" class="todo-list"></div>
-        </details>
-      </div>
+      <p id="todo-notice" class="todo-notice" role="status" hidden></p>
+      <div id="todo-cards" class="todo-cards" hidden></div>
       <div id="todo-tools" class="todo-tools" hidden>
         <button id="todo-undo" class="ghost" type="button" data-i18n-aria="todo.undo" data-i18n-title="todo.undo" aria-label="Undo" title="Undo">
           <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3.5 7.5 7 11M3.5 7.5H12a4.5 4.5 0 0 1 0 9H8"/></svg>
