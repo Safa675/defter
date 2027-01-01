@@ -74,6 +74,21 @@ application, read-only, into `applications.jsonl` next to that account's mail in
 life folder. `--vault` names the vault with `applications.csv` (default `BRAIN_REPO`).
 The synthetic demo serves an empty ledger.
 
+Open **Finans** at `http://localhost:3050/#finances`. It keeps two books, one for you and
+one for the company, each in its own folder of the vault: `notes/personal/finance/` and
+`notes/bilun/finance/`. A book is two files:
+
+- **`finance.json`** lists the money in and out of each month, what comes later and, until
+  the company is registered, what it needs to start. An item without an amount is shown as
+  missing and never counted as zero.
+- **`balances.csv`** has one dated row per balance of an account, card, debt or bill. The
+  newest row counts, and a payment turns overdue by itself once its day has passed.
+
+Every item lives in one book. A company cost that you still pay is marked `"paid_by": "me"`
+in the company's book and counts in your month as well. Once the company pays for itself,
+the mark goes and the two books share nothing. A book that cannot be read says why and
+leaves the other one alone. The synthetic demo serves two empty books.
+
 Open **Fitness** at `http://localhost:3050/#fitness` to compare today’s intake with
 your targets. Select a date in the month calendar for meal details, and scroll
 down for body measurements and blood pressure. It reads `notes/personal/fitness/macros.csv`,

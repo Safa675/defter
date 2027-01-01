@@ -1212,7 +1212,7 @@ $('#lightbox').onclick = () => { $('#lightbox').hidden = true; };
 // ------------------------------------------------------------------ kenar çubuğu & sekmeler
 const TAB_TITLES = {
   tl: 'Timeline', records: 'Search', notes: 'Brain', mail: 'Mail',
-  career: 'Career', fitness: 'Fitness', health: 'Health', connections: 'Connections', people: 'People', todo: 'Todo',
+  career: 'Career', finances: 'Finances', fitness: 'Fitness', health: 'Health', connections: 'Connections', people: 'People', todo: 'Todo',
 };
 const tabTitle = tab => window.I18N ? I18N.t('nav.' + tab) : (TAB_TITLES[tab] || 'Defter');
 const FITNESS_SUBTABS = ['nutrition', 'body', 'protocol'];
@@ -1220,8 +1220,10 @@ const FITNESS_SUBTAB_KEY = 'defter.fitnessSubtab';
 const HEALTH_SUBTABS = ['conditions', 'bloodwork', 'bp', 'imaging'];
 const HEALTH_SUBTAB_KEY = 'defter.healthSubtab';
 const CAREER_SUBTABS = ['applications', 'path', 'education'];
+const FINANCES_SUBTABS = ['personal', 'bilun'];
 let activeTab = 'tl';
 let activeCareerSubtab = 'applications';
+let activeFinancesSubtab = 'personal';
 let activeFitnessSubtab = (() => {
   try {
     const saved = localStorage.getItem(FITNESS_SUBTAB_KEY);
@@ -1236,11 +1238,12 @@ let activeHealthSubtab = (() => {
   } catch {}
   return 'conditions';
 })();
-const HASH_TABS = new Set(['#todo', '#records', '#notes', '#mail', '#career', '#fitness', '#health', '#connections', '#people']);
+const HASH_TABS = new Set(['#todo', '#records', '#notes', '#mail', '#career', '#finances', '#fitness', '#health', '#connections', '#people']);
 const PEOPLE_HASH = /^#people\/(k[0-9a-f]{12})$/;  // '#mx' is the old Matches address
 const FITNESS_HASH = /^#fitness\/(nutrition|body|protocol)$/;
 const HEALTH_HASH = /^#health\/(conditions|bloodwork|bp|imaging)$/;
 const CAREER_HASH = /^#career\/(path|applications|education)$/;
+const FINANCES_HASH = /^#finances\/(personal|bilun)$/;
 const LEGACY_HEALTH_HASH = /^#fitness\/(health|bp)$/;
 const BRAIN_HASH = /^#(?:notes\/(notes|distillations|conversations)|(distillations|conversations))$/;
 const BRAIN_CHECK_HASH = /^#notes\/(corrections|decisions)$/;
@@ -1252,6 +1255,7 @@ function tabFromHash(hash) {
   if (hash === '#macros' || hash === '#health/protocol' || FITNESS_HASH.test(hash)) return 'fitness';
   if (hash === '#bp' || HEALTH_HASH.test(hash) || LEGACY_HEALTH_HASH.test(hash)) return 'health';
   if (CAREER_HASH.test(hash)) return 'career';
+  if (FINANCES_HASH.test(hash)) return 'finances';
   if (BRAIN_HASH.test(hash) || BRAIN_CHECK_HASH.test(hash)) return 'notes';
   if (TIMELINE_HASH.test(hash) || hash === '#tl') return 'tl';
   return hash.match(RECORD_HASH)?.[1] || (HASH_TABS.has(hash) ? hash.slice(1) : 'tl');
@@ -1319,8 +1323,26 @@ function setCareerSubtab(subtab) {
   $('#career').scrollTop = 0;
 }
 
+function setFinancesSubtab(subtab) {
+  activeFinancesSubtab = FINANCES_SUBTABS.includes(subtab) ? subtab : 'personal';
+  for (const btn of document.querySelectorAll('[data-finances-subtab]')) {
+    const on = btn.dataset.financesSubtab === activeFinancesSubtab;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+  }
+  for (const panel of document.querySelectorAll('[data-finances-panel]')) {
+    panel.hidden = panel.dataset.financesPanel !== activeFinancesSubtab;
+  }
+  const nextHash = activeFinancesSubtab === 'personal' ? '#finances' : `#finances/${activeFinancesSubtab}`;
+  if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
+  $('#finances').scrollTop = 0;
+}
+
 for (const btn of document.querySelectorAll('[data-career-subtab]')) {
   btn.addEventListener('click', () => setCareerSubtab(btn.dataset.careerSubtab));
+}
+for (const btn of document.querySelectorAll('[data-finances-subtab]')) {
+  btn.addEventListener('click', () => setFinancesSubtab(btn.dataset.financesSubtab));
 }
 for (const btn of document.querySelectorAll('[data-fitness-subtab]')) {
   btn.addEventListener('click', () => setFitnessSubtab(btn.dataset.fitnessSubtab));
@@ -1359,6 +1381,7 @@ function setTab(tab) {
   $('#notes').hidden = tab !== 'notes';
   $('#mail').hidden = tab !== 'mail';
   $('#career').hidden = tab !== 'career';
+  $('#finances').hidden = tab !== 'finances';
   $('#fitness').hidden = tab !== 'fitness';
   $('#health').hidden = tab !== 'health';
   $('#connections').hidden = tab !== 'connections';
@@ -1381,6 +1404,9 @@ function setTab(tab) {
   } else if (tab === 'career') {
     setCareerSubtab(location.hash.match(CAREER_HASH)?.[1] || (location.hash === '#career' ? 'applications' : activeCareerSubtab));
     loadCareer();
+  } else if (tab === 'finances') {
+    setFinancesSubtab(location.hash.match(FINANCES_HASH)?.[1] || (location.hash === '#finances' ? 'personal' : activeFinancesSubtab));
+    loadFinances();
   } else if (tab === 'fitness') {
     const m = location.hash.match(FITNESS_HASH);
     const subtab = location.hash === '#macros'

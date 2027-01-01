@@ -1388,6 +1388,47 @@ main { position: fixed; inset: 0 0 0 var(--side-w); }
   .career-courses td { width: 58px; }
 }
 
+/* Finances */
+#finances { overflow-y: auto; }
+#finances .conn-kpi-val { font-size: 22px; font-variant-numeric: normal; }
+#finances .conn-kpi-sub { white-space: normal; }
+.conn-kpi.money-late .conn-kpi-val { color: var(--bad); }
+.money-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
+.money-cols > div { display: grid; gap: 28px; min-width: 0; }
+.money-cols > div:empty { display: none; }
+.money-cols h2 { margin-bottom: 10px; }
+.money-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
+.money-what, .money-sum { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.money-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.money-what strong, .money-sum strong { font-weight: 620; }
+.money-mixed { margin: -10px 0 26px; padding: 10px 16px; border: 1px solid var(--selected-line); border-radius: 10px; background: var(--selected); }
+.money-mixed .link { text-decoration: underline; text-underline-offset: 2px; }
+.money-sum { align-items: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.money-total { background: var(--bg); border-radius: 0 0 10px 10px; }
+.money-overdue { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+  background: color-mix(in srgb, var(--bad) 12%, var(--bg2)); }
+.money-list meter { grid-column: 1 / -1; width: 100%; height: 6px; margin-top: 7px; border: 0; border-radius: 99px;
+  background: var(--bg3); appearance: none; overflow: hidden; }
+.money-list meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 99px; background: var(--bg3); }
+.money-list meter::-webkit-meter-optimum-value { border-radius: 99px; background: var(--accent); }
+.money-list meter::-moz-meter-bar { border-radius: 99px; background: var(--accent); }
+.money-late meter::-webkit-meter-optimum-value { background: var(--bad); }
+.money-late meter::-moz-meter-bar { background: var(--bad); }
+.money-note { margin: 9px 2px 0; font-size: 12.5px; }
+.money-foot { margin: 28px 0 0; font-size: 12.5px; }
+
+@media (max-width: 1180px) {
+  #finances .conn-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .money-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 580px) {
+  #finances .conn-kpis { gap: 10px; }
+  #finances .conn-kpi { padding: 12px 13px; }
+  #finances .conn-kpi-val { font-size: 18px; }
+}
+
 /* Activities (Strava) */
 .activity-pair .activity-intake { border-left: 3px solid var(--accent); }
 .activity-pair .activity-burn { border-left: 3px solid var(--workout); }

@@ -35,7 +35,7 @@ from defter import applications
 from defter.mail import application_texts
 from defter.timeline import db
 from defter.site import auth as authmod
-from defter.site import (activities, blood_pressure, brain_checks, career, connections, health, macros, mail_view,
+from defter.site import (activities, blood_pressure, brain_checks, career, connections, finances, health, macros, mail_view,
                          note_editor, progress, protocol, record_search, todo)
 from defter.site.data import NotSynthetic, Store
 from defter.site.people import Pages
@@ -46,7 +46,7 @@ STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css",
                 "i18n.js": "text/javascript", "macros.js": "text/javascript", "mail.js": "text/javascript",
                 "connections.js": "text/javascript", "blood-pressure.js": "text/javascript", "people.js": "text/javascript",
                 "progress.js": "text/javascript", "health.js": "text/javascript", "protocol.js": "text/javascript",
-                "career.js": "text/javascript", "timeline-extras.js": "text/javascript",
+                "career.js": "text/javascript", "finances.js": "text/javascript", "timeline-extras.js": "text/javascript",
                 "activities.js": "text/javascript", "i18n-sources.js": "text/javascript",
                 "brain-checks.js": "text/javascript", "todo-model.js": "text/javascript", "todo.js": "text/javascript"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -556,6 +556,10 @@ def make_handler(app: App):
                     return self.json(career.finish(data, today))
                 except (OSError, ValueError, KeyError, TypeError, AttributeError, csv.Error):
                     return self.json({"error": "Career records could not be read."}, 503)
+            if path == "/api/finances":
+                vault = self.private_vault()
+                today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+                return self.json(finances.load(vault, today) if vault else finances.empty())
             if path in ("/api/brain/corrections", "/api/brain/decisions"):
                 vault = self.private_vault()
                 if not vault:
