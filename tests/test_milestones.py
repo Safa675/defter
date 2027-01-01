@@ -71,6 +71,43 @@ class MilestonesTest(unittest.TestCase):
                 self.assertEqual((era["title"], era["local_date"]), ("Demo Era", "2026-05-01"))
                 self.assertEqual(json.loads(era["payload"])["end_date"], "2026-12-01")
 
+    def test_brain_add_milestone_roundtrip_into_tier1_window(self):
+        from defter.site.data import Store
+        from defter.tools.brain import brain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            (vault / "notes").mkdir(parents=True)
+            rc = brain.main([
+                "--repo", str(vault), "add",
+                "--kind", "event",
+                "--topic", "bilun",
+                "--title", "TÜBİTAK BiGG Mükemmeliyet Mührü",
+                "--date", "2026-12-30",
+                "--context", "PRODİS sonuçları açıklandı",
+                "--result", "1.35M TL / %3 mühür kazanıldı",
+                "--milestone",
+            ])
+            self.assertEqual(rc, 0)
+            inbox_files = list((vault / "inbox").glob("*.md"))
+            self.assertEqual(len(inbox_files), 1)
+            self.assertIn("milestone: true", inbox_files[0].read_text(encoding="utf-8"))
+
+            rc = brain.main(["--repo", str(vault), "consolidate"])
+            self.assertEqual(rc, 0)
+            dist_files = list((vault / "distillations" / "2026").glob("*.md"))
+            self.assertEqual(len(dist_files), 1)
+            self.assertIn("milestone: true", dist_files[0].read_text(encoding="utf-8"))
+
+            db_path = root / "cfv.sqlite"
+            store.refresh(db_path, vault)
+            w = Store(db_path=db_path).window("2026-01-01", "2027-01-05")
+            titles = [m["title"] for m in w["milestones"]]
+            self.assertIn("TÜBİTAK BiGG Mükemmeliyet Mührü", titles)
+            hit = next(m for m in w["milestones"] if m["title"] == "TÜBİTAK BiGG Mükemmeliyet Mührü")
+            self.assertEqual(hit["tier"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

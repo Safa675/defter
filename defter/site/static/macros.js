@@ -648,13 +648,15 @@ const loadMacros = (() => {
     calendar.querySelector('[aria-current="date"]')?.focus();
   });
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     request?.abort();
     const current = request = new AbortController();
     const status = $('#macro-status'), retry = $('#macro-retry'), content = $('#macro-content');
     retry.hidden = true;
-    status.hidden = false;
-    status.textContent = tr('macro.loading');
+    if (!data) {
+      status.hidden = false;
+      status.textContent = tr('macro.loading');
+    }
     try {
       const [response] = await Promise.all([api('/api/macros', { signal: current.signal }), Activities.load()]);
       if (current.signal.aborted) return;
@@ -672,10 +674,10 @@ const loadMacros = (() => {
       clearTimeout(midnightTimer);
       if (data.next_midnight) {
         const remaining = Date.parse(data.next_midnight) - Date.now();
-        midnightTimer = setTimeout(() => { if (!$('#fitness').hidden) load(); }, Math.max(1000, remaining + 100));
+        midnightTimer = setTimeout(() => { if (!$('#fitness').hidden) load({ silent: true }); }, Math.max(1000, remaining + 100));
       }
     } catch (error) {
-      if (current.signal.aborted) return;
+      if (current.signal.aborted || (silent && data)) return;
       $('#fitness-phase').hidden = content.hidden = bodySection.hidden = true;
       $('#fitness-body-empty').textContent = tr('body.error');
       $('#fitness-body-empty').hidden = false;
@@ -685,11 +687,7 @@ const loadMacros = (() => {
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !$('#fitness').hidden && data?.next_midnight &&
-        Date.now() >= Date.parse(data.next_midnight)) load();
-  });
-  $('#macro-retry').addEventListener('click', load);
+  $('#macro-retry').addEventListener('click', () => load());
   window.addEventListener('defter:lang', () => {
     if (!data) return;
     renderPhase();

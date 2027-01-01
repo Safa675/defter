@@ -192,3 +192,95 @@ def test_a_failed_page_is_retried_without_repeating_the_finished_ones(tmp_path):
     assert notes["home"].read_text(encoding="utf-8").count("home bullet.") == 1
     state = json.loads(wm.read_text(encoding="utf-8"))
     assert state["last_date"] == dt.date.today().isoformat() and "5555555555" in state["seen_ids"]
+
+
+def test_rollup_promotes_cross_topic_tier1_milestones_and_dedups(tmp_path):
+    ms_path = tmp_path / "notes" / "milestones.yaml"
+    ms_path.parent.mkdir(parents=True)
+    ms_path.write_text(
+        "eras:\n  - id: bilun\n    title: Bilun\n    start: 2026-05-16\n    category: work\n\n"
+        "milestones:\n"
+        "  - date: 2026-10-24\n"
+        "    title: TALP Simulation Hackathon 1. lik\n"
+        "    category: win\n"
+        "    note_ref: note:timeline\n"
+        "    summary: Kestrel Air ile 1. lik.\n",
+        encoding="utf-8",
+    )
+    _write_distillation(tmp_path, "aaaaaaaa01", "2026-12-30", "bilun", "Bilun won TÜBİTAK BiGG 2026-2",
+                        "Mükemmeliyet Mührü kazanıldı (1.35M TL / %3)", "event")
+    _write_distillation(tmp_path, "aaaaaaaa02", "2026-12-30", "bilun", "BiGG stats note", "103 seals", "fact")
+    _write_distillation(tmp_path, "aaaaaaaa03", "2026-12-30", "fitness", "Dec 30 meal 1: whey", "120 kcal", "event")
+    _write_distillation(tmp_path, "aaaaaaaa04", "2026-12-30", "defter", "Merged PR #42 fix", "Minor fix", "event")
+
+    cands = brain_rollup.collect_milestone_candidates(tmp_path)
+    assert [c["id"] for c in cands] == ["aaaaaaaa01"]
+
+    wm = tmp_path / "wm.json"
+    prompts: list[str] = []
+
+    def fake_ai(prompt, model):
+        prompts.append(prompt)
+        return {
+            "milestones": [
+                {
+                    "date": "2026-12-30",
+                    "title": "TÜBİTAK BiGG 2026-2 Mükemmeliyet Mührü",
+                    "category": "win",
+                    "note_ref": "note:timeline",
+                    "summary": "Bilun PRODİS: Mükemmeliyet Mührü alındı (1,35M TL / %3).",
+                },
+                {
+                    "date": "2026-10-24",
+                    "title": "TALP Simulation Hackathon 1. lik",
+                    "category": "win",
+                    "note_ref": "note:timeline",
+                    "summary": "Duplicate should be ignored.",
+                },
+                {
+                    "date": "2026-12-30",
+                    "title": "Bad category",
+                    "category": "bogus",
+                    "summary": "Should be ignored.",
+                },
+            ]
+        }
+
+    ns = argparse.Namespace(since="", domain="", apply=True, commit=False, seed=False,
+                            model="test", state=str(wm))
+    rc = brain_rollup.cmd_rollup(ns, tmp_path, lambda s: (s, 0), lambda *a, **k: None,
+                                 tmp_path / "no-compile.py", ai_fn=fake_ai)
+    assert rc == 0
+    assert len(prompts) == 1 and "Bilun won TÜBİTAK BiGG 2026-2" in prompts[0]
+
+    parsed = store.parse_milestones_yaml(ms_path.read_text(encoding="utf-8"))
+    titles = [m["title"] for m in parsed["milestones"]]
+    assert titles == ["TALP Simulation Hackathon 1. lik", "TÜBİTAK BiGG 2026-2 Mükemmeliyet Mührü"]
+    assert parsed["milestones"][1]["summary"] == "Bilun PRODİS: Mükemmeliyet Mührü alındı (1,35M TL / %3)."
+
+    # Second run sees no new candidates because milestone_seen_ids recorded aaaaaaaa01
+    rc2 = brain_rollup.cmd_rollup(ns, tmp_path, lambda s: (s, 0), lambda *a, **k: None,
+                                  tmp_path / "no-compile.py", ai_fn=fake_ai)
+    assert rc2 == 0 and len(prompts) == 1
+
+
+def test_rollup_domain_milestones_runs_only_milestone_pass(tmp_path):
+    note = tmp_path / "notes" / "personal" / "dating.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("# Dating\n", encoding="utf-8")
+    ms_path = tmp_path / "notes" / "milestones.yaml"
+    ms_path.write_text("milestones:\n", encoding="utf-8")
+    _write_distillation(tmp_path, "bbbbbbbb01", "2026-12-30", "dating", "Coffee date", "Good chat", "event")
+    wm = tmp_path / "wm.json"
+    calls = []
+
+    def fake_ai(prompt, model):
+        calls.append(prompt)
+        return {"milestones": []}
+
+    ns = argparse.Namespace(since="", domain="milestones", apply=True, commit=False, seed=False,
+                            model="test", state=str(wm))
+    rc = brain_rollup.cmd_rollup(ns, tmp_path, lambda s: (s, 0), lambda *a, **k: None,
+                                 tmp_path / "no-compile.py", ai_fn=fake_ai)
+    assert rc == 0 and len(calls) == 1 and "notes/milestones.yaml" in calls[0]
+    assert note.read_text(encoding="utf-8") == "# Dating\n"

@@ -364,13 +364,16 @@ function drawErasAndMilestones(sm) {
   if (!S.hidden.has('milestone') && S.milestones.length) {
     const pillH = 22, rowGap = 6, pitch = pillH + rowGap;
     const availH = sm.topY - eraBottom - 16;
-    const maxRows = Math.max(1, Math.min(6, Math.floor(availH / pitch)));
+    const maxRows = Math.max(1, Math.min(9, Math.floor(availH / pitch)));
     const bottomRowY = sm.topY - 14 - pillH;
     const rows = Array.from({ length: maxRows }, () => []);
     const placed = [];
 
-    // Önce Tier 1 (en önemli dönüm noktaları), sonra tarihe göre yerleştir
-    const ordered = [...S.milestones].sort((a, b) => (a.tier - b.tier) || a.t.localeCompare(b.t));
+    // Önce Tier 1, ardından kazanımlar (win) ve en güncel dönüm noktaları yerleştirilsin
+    const catRank = c => c === 'win' ? 0 : 1;
+    const ordered = [...S.milestones].sort((a, b) =>
+      (a.tier - b.tier) || (catRank(a.category) - catRank(b.category)) || b.t.localeCompare(a.t)
+    );
     for (const ms of ordered) {
       const anchorX = xOf(toT(ms.t));
       if (anchorX < -20 || anchorX > W + 20) continue;
@@ -1427,8 +1430,13 @@ function setTab(tab) {
     if (location.hash !== '#mx' && !PEOPLE_HASH.test(location.hash)) history.replaceState(null, '', '#people');
   }
   closePanel(); S.selected = null;
+  lastFocusRefresh = Date.now();
   if (tab === 'people') loadPeople();
-  if (tab === 'tl') showTimeline();
+  if (tab === 'tl') {
+    const hadMeta = Boolean(S.meta?.first);
+    showTimeline();
+    if (hadMeta) refreshTimeline({ silent: true });
+  }
   document.dispatchEvent(new CustomEvent('defter:tab', { detail: tab }));
 }
 for (const b of document.querySelectorAll('.tabs button')) {
@@ -1511,6 +1519,71 @@ async function refreshMeta() {
   $('#synth').hidden = !S.meta.synthetic;
 }
 
+async function refreshTimeline({ silent = false } = {}) {
+  if (S.scrubbing) return;
+  const prevLast = S.meta?.last;
+  try {
+    await refreshMeta();
+  } catch (e) {
+    if (!silent) throw e;
+    return;
+  }
+  if ($('#tl').hidden) return;
+  if (!S.meta?.first) {
+    $('#span').textContent = I18N.t('tl.no_data');
+    return;
+  }
+  const newEnd = toT(S.meta.last) + 7 * DAY;
+  if (!S.t0) {
+    showTimeline();
+    return;
+  }
+  const oldEnd = prevLast ? toT(prevLast) + 7 * DAY : newEnd;
+  const delta = newEnd - oldEnd;
+  clearTimeout(fetchTimer);
+  if (delta > 0 && Math.abs(S.t1 - oldEnd) <= 14 * DAY) {
+    setView(S.t0 + delta, S.t1 + delta, true);
+  } else {
+    fetchWindow().catch(() => {});
+    draw();
+  }
+  if (typeof TimelineExtras !== 'undefined' && TimelineExtras.refreshOverview) {
+    TimelineExtras.refreshOverview();
+  }
+}
+
+const FOCUS_REFRESH_MS = 5000;
+let lastFocusRefresh = Date.now();
+function refreshActiveTab() {
+  if (document.hidden) return;
+  const now = Date.now();
+  if (now - lastFocusRefresh < FOCUS_REFRESH_MS) return;
+  lastFocusRefresh = now;
+  if (activeTab === 'todo') return;  // todo.js owns its own live poll + focus sync
+  if (activeTab === 'tl') {
+    refreshTimeline({ silent: true });
+  } else if (activeTab === 'fitness') {
+    if (activeFitnessSubtab === 'nutrition') loadMacros({ silent: true });
+    else if (activeFitnessSubtab === 'body') { loadMacros({ silent: true }); loadProgress({ silent: true }); }
+    else if (activeFitnessSubtab === 'protocol') loadProtocol({ silent: true });
+  } else if (activeTab === 'health') {
+    if (activeHealthSubtab === 'bp') loadBloodPressure({ silent: true });
+    else loadHealth({ silent: true });
+  } else if (activeTab === 'finances') {
+    loadFinances({ silent: true });
+  } else if (activeTab === 'career') {
+    loadCareer({ silent: true });
+  } else if (activeTab === 'connections') {
+    loadConnections(false);
+  } else if (activeTab === 'people') {
+    loadPeople({ jump: false });
+  } else if (activeTab === 'mail') {
+    loadMail({ silent: true });
+  } else if (activeTab === 'notes' || activeTab === 'records') {
+    document.dispatchEvent(new CustomEvent('defter:focus', { detail: activeTab }));
+  }
+}
+
 // ------------------------------------------------------------------ başlangıç
 document.addEventListener('DOMContentLoaded', async function init() {
   if (window.I18N) I18N.apply();
@@ -1522,6 +1595,10 @@ document.addEventListener('DOMContentLoaded', async function init() {
   await refreshMeta();
   if (!$('#tl').hidden) showTimeline();
   window.addEventListener('resize', () => { if (!$('#tl').hidden) resize(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshActiveTab();
+  });
+  window.addEventListener('focus', refreshActiveTab);
   window.addEventListener('defter:lang', () => {
     buildFilters();
     const mobTitle = $('#mob-title');

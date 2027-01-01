@@ -187,6 +187,9 @@
     }
   }, true);
   document.addEventListener('defter:tab', follow);
+  document.addEventListener('defter:focus', event => {
+    if (event.detail === 'notes' && view) load();
+  });
   window.addEventListener('hashchange', follow);
   window.addEventListener('popstate', follow);
   window.addEventListener('defter:lang', render);

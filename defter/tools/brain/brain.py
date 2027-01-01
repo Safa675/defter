@@ -37,7 +37,7 @@ TOPIC_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 LABEL_RE = re.compile(r"^(Context|Decision/Result|Decision|Result|Evidence|Next action|Next):[ \t]*(.*)$", re.I)
 LABELS = {"context": "context", "decision/result": "result", "decision": "result", "result": "result",
           "evidence": "evidence", "next action": "next", "next": "next"}
-FM_ORDER = ("kind", "topic", "title", "date", "source", "model", "host", "session")
+FM_ORDER = ("kind", "topic", "title", "date", "milestone", "source", "model", "host", "session")
 MAX_FIELD = 4000
 PENDING_WARN_HOURS = 72
 VPS_STALE_HOURS = 36
@@ -142,6 +142,8 @@ def validate(e: dict) -> dict:
             raise Invalid(f"{k} longer than {MAX_FIELD} characters; split the entry")
     out["evidence"] = out["evidence"] or "none"
     out["next"] = out["next"] or "none"
+    ms = e.get("milestone")
+    out["milestone"] = ms if isinstance(ms, bool) else str(ms or "").strip().lower() in ("true", "1", "yes")
     return out
 
 
@@ -152,8 +154,10 @@ def entry_id(e: dict) -> str:
 
 
 def render_inbox(e: dict) -> str:
-    fm = "\n".join(f"{k}: {json.dumps(e[k], ensure_ascii=False) if k == 'title' else e[k]}"
-                   for k in FM_ORDER if e.get(k))
+    fm = "\n".join(
+        f"{k}: {'true' if isinstance(e[k], bool) else (json.dumps(e[k], ensure_ascii=False) if k == 'title' else e[k])}"
+        for k in FM_ORDER if e.get(k)
+    )
     body = (f"Context: {e['context']}\nDecision/Result: {e['result']}\n"
             f"Evidence: {e['evidence']}\nNext action: {e['next']}\n")
     return f"---\n{fm}\n---\n{body}"
@@ -204,7 +208,10 @@ def log_path(e: dict) -> Path:
 
 def render_log(e: dict) -> str:
     fm = ["---", "type: note", f"title: {json.dumps(e['title'], ensure_ascii=False)}", f"kind: {e['kind']}", f"topic: {e['topic']}",
-          f"date: {e['date']}", f"source: {e['source'] or 'manual'}"]
+          f"date: {e['date']}"]
+    if e.get("milestone"):
+        fm.append("milestone: true")
+    fm.append(f"source: {e['source'] or 'manual'}")
     if e.get("model"):
         fm.append(f"model: {e['model']}")
     fm.append(f"host: {e['host'] or 'unknown'}")
@@ -261,6 +268,7 @@ def seal(text: str, path: Path, recipients: Path) -> None:
 
 def cmd_add(a, root: Path) -> int:
     e = {"kind": a.kind, "topic": a.topic, "title": a.title, "date": a.date or dt.date.today().isoformat(),
+         "milestone": bool(getattr(a, "milestone", False)),
          "source": a.source or detect_source(), "model": getattr(a, "model", None) or "", "host": host(),
          "session": a.session or "", "context": a.context, "result": a.result,
          "evidence": a.evidence or "", "next": a.next or ""}
@@ -1014,6 +1022,7 @@ def main(argv=None) -> int:
     p.add_argument("--source", help="harness name (default: detected)")
     p.add_argument("--model", help="responder model name, if known")
     p.add_argument("--session", help="session id prefix, if known")
+    p.add_argument("--milestone", action="store_true", help="mark as a Tier-1 timeline milestone")
 
     sub.add_parser("inbox", parents=[common], help="list pending, invalid and consolidated entries")
 

@@ -211,26 +211,31 @@ const loadProgress = (() => {
     status.hidden = true;
   }
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     request?.abort();
     const current = request = new AbortController();
-    retry.hidden = content.hidden = true;
-    status.hidden = false;
-    status.textContent = tr('prog.loading');
+    const hadCache = Boolean(cache);
+    retry.hidden = true;
+    if (!hadCache) {
+      content.hidden = true;
+      status.hidden = false;
+      status.textContent = tr('prog.loading');
+    }
     try {
       const data = await api('/api/progress', { signal: current.signal });
       if (current.signal.aborted) return;
       cache = data;
-      render(false);
+      render(hadCache);
     } catch (error) {
-      if (current.signal.aborted) return;
+      if (current.signal.aborted || (silent && cache)) return;
+      status.hidden = false;
       status.textContent = tr('prog.error');
       retry.hidden = false;
     }
   }
 
   for (const type of ['pointermove', 'pointerdown', 'pointerout']) $('#progress-lift-charts').addEventListener(type, pointLift);
-  retry.addEventListener('click', load);
+  retry.addEventListener('click', () => load());
   before.addEventListener('change', compare);
   after.addEventListener('change', compare);
   window.addEventListener('defter:lang', () => { if (cache) render(true); });

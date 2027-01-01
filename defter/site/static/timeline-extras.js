@@ -207,5 +207,9 @@ const TimelineExtras = (() => {
     window.addEventListener('defter:lang', () => { if (S.meta?.first && !$('#tl').hidden) setView(S.t0, S.t1); });
   });
 
-  return { activeBlock, toggleLock, paintChain, chainHtml, paintUncovered, uncoveredHtml, syncOverview };
+  function refreshOverview() {
+    if (S.meta?.first) loadOverview();
+  }
+
+  return { activeBlock, toggleLock, paintChain, chainHtml, paintUncovered, uncoveredHtml, syncOverview, refreshOverview };
 })();

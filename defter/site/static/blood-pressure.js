@@ -118,25 +118,29 @@ const loadBloodPressure = (() => {
     chart();
   }
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     request?.abort();
     const current = request = new AbortController();
-    retry.hidden = content.hidden = true;
-    status.hidden = false;
-    status.textContent = tr('bp.loading');
+    retry.hidden = true;
+    if (!cache) {
+      content.hidden = true;
+      status.hidden = false;
+      status.textContent = tr('bp.loading');
+    }
     try {
       const data = await api('/api/bp', { signal: current.signal });
       if (current.signal.aborted) return;
       cache = data;
       render();
     } catch (error) {
-      if (current.signal.aborted) return;
+      if (current.signal.aborted || (silent && cache)) return;
+      status.hidden = false;
       status.textContent = tr('bp.error');
       retry.hidden = false;
     }
   }
 
-  retry.addEventListener('click', load);
+  retry.addEventListener('click', () => load());
   new ResizeObserver(chart).observe(plot);
   window.addEventListener('defter:lang', () => { if (cache) render(); });
   return load;

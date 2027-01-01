@@ -32,6 +32,7 @@ const loadConnections = (() => {
   };
 
   let request = null;
+  let hasData = false;
 
   function fmtBytes(bytes) {
     if (bytes == null) return '';
@@ -190,16 +191,19 @@ const loadConnections = (() => {
     request?.abort();
     const ctrl = new AbortController();
     request = ctrl;
-    statusEl.hidden = false;
-    statusEl.textContent = manual ? 'Bağlantılar yenileniyor…' : 'Bağlantılar yükleniyor…';
-    refreshBtn.disabled = true;
+    if (manual || !hasData) {
+      statusEl.hidden = false;
+      statusEl.textContent = manual ? 'Bağlantılar yenileniyor…' : 'Bağlantılar yükleniyor…';
+    }
+    if (manual) refreshBtn.disabled = true;
     try {
       const data = await api('/api/connections', { signal: ctrl.signal });
       if (ctrl.signal.aborted) return;
+      hasData = true;
       statusEl.hidden = true;
       render(data);
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (err.name === 'AbortError' || (!manual && hasData)) return;
       statusEl.hidden = false;
       statusEl.textContent = 'Bağlantılar yüklenemedi.';
     } finally {

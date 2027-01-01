@@ -436,7 +436,7 @@ const loadHealth = (() => {
     }
   });
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     request?.abort();
     const current = request = new AbortController();
     retry.hidden = true;
@@ -459,14 +459,14 @@ const loadHealth = (() => {
       content.hidden = false;
       status.hidden = true;
     } catch (error) {
-      if (current.signal.aborted) return;
+      if (current.signal.aborted || (silent && cache)) return;
       status.hidden = false;
       status.textContent = tr('health.error');
       retry.hidden = false;
     }
   }
 
-  retry.addEventListener('click', load);
+  retry.addEventListener('click', () => load());
   window.addEventListener('defter:lang', () => { if (cache) render(); });
   return load;
 })();

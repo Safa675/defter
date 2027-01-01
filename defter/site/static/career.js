@@ -179,7 +179,7 @@ const loadCareer = (() => {
     renderEducation(cache.education);
   }
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     request?.abort();
     const current = request = new AbortController();
     retry.hidden = true;
@@ -194,7 +194,7 @@ const loadCareer = (() => {
       $('#career-body').hidden = !any;
       render();
     } catch (error) {
-      if (current.signal.aborted) return;
+      if (current.signal.aborted || (silent && cache)) return;
       status.hidden = false;
       status.textContent = tr('career.error');
       retry.hidden = false;

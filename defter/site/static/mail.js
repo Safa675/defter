@@ -177,22 +177,33 @@ const loadMail = (() => {
     return params;
   }
 
-  async function fetchList(page, replace) {
+  let loadedPage = 0;
+
+  async function fetchList(page, replace, { silent = false } = {}) {
+    if (silent && (!detailEl.hidden || loadedPage > 0 || form.contains(document.activeElement))) return;
     listRequest?.abort();
     const req = listRequest = new AbortController();
     const params = currentQueryParams(page);
-    if (replace) {
+    if (replace && !silent) {
       hideDetail();
       resultsEl.replaceChildren();
       nextPage = null;
       moreBtn.hidden = true;
     }
-    moreBtn.disabled = true;
-    resetBtn.hidden = !hasFilters();
-    statusEl.textContent = 'E-postalar yükleniyor…';
+    if (!silent) {
+      moreBtn.disabled = true;
+      resetBtn.hidden = !hasFilters();
+      statusEl.textContent = 'E-postalar yükleniyor…';
+    }
     try {
       const data = await api('/api/mail?' + params, { signal: req.signal });
       if (req.signal.aborted) return;
+      if (replace && silent) {
+        resultsEl.replaceChildren();
+        selectedBtn = null;
+      }
+      loadedPage = page;
+      resetBtn.hidden = !hasFilters();
       renderAccounts(data.accounts, data.summary);
       data.messages.forEach(addMessageRow);
       nextPage = data.next;
@@ -207,7 +218,7 @@ const loadMail = (() => {
       }
       moreBtn.hidden = nextPage === null;
     } catch (error) {
-      if (!req.signal.aborted) statusEl.textContent = 'E-postalar yüklenemedi. Tekrar deneyin.';
+      if (!req.signal.aborted && !silent) statusEl.textContent = 'E-postalar yüklenemedi. Tekrar deneyin.';
     } finally {
       if (!req.signal.aborted) moreBtn.disabled = false;
     }
@@ -301,5 +312,5 @@ const loadMail = (() => {
   closeBtn.addEventListener('click', () => hideDetail(true));
   detailEl.addEventListener('keydown', event => { if (event.key === 'Escape') hideDetail(true); });
 
-  return () => fetchList(0, true);
+  return ({ silent = false } = {}) => fetchList(0, true, { silent });
 })();

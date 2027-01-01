@@ -395,7 +395,9 @@ function setupRecordView(tab, prefix) {
     }
   }
 
-  async function loadResults(page) {
+  let loadedPage = 0;
+
+  async function loadResults(page, { silent = false } = {}) {
     searchRequest?.abort();
     const request = searchRequest = new AbortController();
     const params = new URLSearchParams(searchParams);
@@ -412,15 +414,30 @@ function setupRecordView(tab, prefix) {
         endpoint = '/api/notes';
       }
     }
-    more.disabled = true;
-    status.textContent = t('records.searching');
+    if (!silent) {
+      more.disabled = true;
+      status.textContent = t('records.searching');
+    }
     try {
       const response = await api(`${endpoint}?` + params, { signal: request.signal });
       if (request.signal.aborted) return;
+      const activeHash = silent && page === 0
+        ? (currentItem ? `#${tab}/${currentItem.id}/${currentItem.key}` : selected?.hash || null)
+        : null;
+      if (silent && page === 0) {
+        results.replaceChildren();
+        loadedRecords = [];
+        selected = null;
+      }
+      loadedPage = page;
       response.results.forEach(record => {
         loadedRecords.push(record);
         addResult(record);
       });
+      if (activeHash) {
+        selected = [...results.children].find(link => link.hash === activeHash) || null;
+        selected?.setAttribute('aria-current', 'true');
+      }
       if (page === 0 && response.facets) {
         if (browsingNotes && brainMode === 'distillations') showNoteFacets(response.facets);
         else if (browsingNotes && brainMode === 'conversations') showConversationFacets(response.facets);
@@ -433,7 +450,7 @@ function setupRecordView(tab, prefix) {
       updateStatusText();
       more.hidden = nextPage === null;
     } catch (error) {
-      if (!request.signal.aborted) status.textContent = t('records.error');
+      if (!request.signal.aborted && !silent) status.textContent = t('records.error');
     } finally {
       if (!request.signal.aborted) more.disabled = false;
     }
@@ -927,6 +944,14 @@ function setupRecordView(tab, prefix) {
         if (location.hash !== next) history.replaceState(null, '', next);
       }
     }
+  });
+  document.addEventListener('defter:focus', event => {
+    if (event.detail !== tab || editState || loadedPage > 0) return;
+    if (form.contains(document.activeElement)) return;
+    if (browsingNotes && BRAIN_CHECK_HASH.test(location.hash)) return;
+    if (!searchParams) return;
+    if (!browsingNotes && !(searchParams.get('q') || '').trim()) return;
+    loadResults(0, { silent: true });
   });
   document.addEventListener('defter:brain-check', syncBrainControls);
   document.addEventListener('DOMContentLoaded', openLinkedRecord);

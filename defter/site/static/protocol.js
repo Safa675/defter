@@ -128,18 +128,23 @@ const loadProtocol = (() => {
     content.innerHTML = parts.join('');
   }
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     request?.abort();
     const current = request = new AbortController();
-    retry.hidden = content.hidden = true;
-    status.hidden = false;
-    status.textContent = tr('proto.loading');
+    retry.hidden = true;
+    if (!cache) {
+      content.hidden = true;
+      status.hidden = false;
+      status.textContent = tr('proto.loading');
+    }
     try {
       const data = await api('/api/protocol', { signal: current.signal });
       if (current.signal.aborted) return;
       cache = data;
       const hasAny = data.phase || data.daily_active?.length || data.cycle_compounds?.length || data.inventory?.length;
       if (!hasAny) {
+        content.hidden = true;
+        status.hidden = false;
         status.textContent = tr('proto.empty');
         return;
       }
@@ -147,13 +152,14 @@ const loadProtocol = (() => {
       content.hidden = false;
       status.hidden = true;
     } catch (error) {
-      if (current.signal.aborted) return;
+      if (current.signal.aborted || (silent && cache)) return;
+      status.hidden = false;
       status.textContent = tr('proto.error');
       retry.hidden = false;
     }
   }
 
-  retry.addEventListener('click', load);
+  retry.addEventListener('click', () => load());
   window.addEventListener('defter:lang', () => { if (cache) render(); });
   return load;
 })();

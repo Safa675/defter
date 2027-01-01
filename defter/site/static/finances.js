@@ -153,7 +153,7 @@ const loadFinances = (() => {
     }
   }
 
-  async function load() {
+  async function load({ silent = false } = {}) {
     request?.abort();
     const current = request = new AbortController();
     retry.hidden = true;
@@ -165,7 +165,7 @@ const loadFinances = (() => {
       status.hidden = true;
       render();
     } catch (error) {
-      if (current.signal.aborted) return;
+      if (current.signal.aborted || (silent && cache)) return;
       status.hidden = false;
       status.textContent = tr('fin.error');
       retry.hidden = false;
@@ -176,7 +176,7 @@ const loadFinances = (() => {
     const button = event.target.closest('[data-open-book]');
     if (button) setFinancesSubtab(button.dataset.openBook);
   });
-  retry.addEventListener('click', load);
+  retry.addEventListener('click', () => load());
   window.addEventListener('defter:lang', render);
   return load;
 })();
