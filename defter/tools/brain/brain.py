@@ -37,7 +37,7 @@ TOPIC_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 LABEL_RE = re.compile(r"^(Context|Decision/Result|Decision|Result|Evidence|Next action|Next):[ \t]*(.*)$", re.I)
 LABELS = {"context": "context", "decision/result": "result", "decision": "result", "result": "result",
           "evidence": "evidence", "next action": "next", "next": "next"}
-FM_ORDER = ("kind", "topic", "title", "date", "milestone", "source", "model", "host", "session")
+FM_ORDER = ("kind", "topic", "title", "date", "due", "task", "milestone", "source", "model", "host", "session")
 MAX_FIELD = 4000
 PENDING_WARN_HOURS = 72
 VPS_STALE_HOURS = 36
@@ -119,8 +119,9 @@ class Invalid(Exception):
 
 def validate(e: dict) -> dict:
     out = {k: (e.get(k) or "").strip() for k in
-           ("kind", "topic", "title", "date", "source", "model", "host", "session", "context", "result", "evidence", "next")}
-    for k in ("kind", "topic", "title", "date", "source", "model", "host", "session"):
+           ("kind", "topic", "title", "date", "source", "model", "host", "session", "context", "result", "evidence", "next",
+            "due", "task")}
+    for k in ("kind", "topic", "title", "date", "source", "model", "host", "session", "due", "task"):
         out[k] = one_line(out[k])
     out["model"] = re.sub(r"[^A-Za-z0-9._:/-]", "", out["model"])[:80]
     out["session"] = re.sub(r"[^A-Za-z0-9_-]", "", out["session"])[:40]
@@ -140,6 +141,14 @@ def validate(e: dict) -> dict:
     for k in ("context", "result", "evidence", "next"):
         if len(out[k]) > MAX_FIELD:
             raise Invalid(f"{k} longer than {MAX_FIELD} characters; split the entry")
+    if out["due"]:
+        try:
+            out["due"] = " ".join(todo_module().parse_due(out["due"])).strip()
+        except ValueError as ex:
+            raise Invalid(str(ex))
+        out["task"] = (out["task"] or out["title"])[:300]
+    else:
+        out["task"] = ""
     out["evidence"] = out["evidence"] or "none"
     out["next"] = out["next"] or "none"
     ms = e.get("milestone")
@@ -155,7 +164,7 @@ def entry_id(e: dict) -> str:
 
 def render_inbox(e: dict) -> str:
     fm = "\n".join(
-        f"{k}: {'true' if isinstance(e[k], bool) else (json.dumps(e[k], ensure_ascii=False) if k == 'title' else e[k])}"
+        f"{k}: {'true' if isinstance(e[k], bool) else (json.dumps(e[k], ensure_ascii=False) if k in ('title', 'due', 'task') else e[k])}"
         for k in FM_ORDER if e.get(k)
     )
     body = (f"Context: {e['context']}\nDecision/Result: {e['result']}\n"
@@ -195,7 +204,7 @@ def parse_entry(text: str) -> dict:
 
 def redact_entry(e: dict, redact) -> int:
     total = 0
-    for k in ("title", "context", "result", "evidence", "next"):
+    for k in ("title", "task", "context", "result", "evidence", "next"):
         clean, n = redact(e[k])
         e[k] = clean
         total += n
@@ -209,6 +218,8 @@ def log_path(e: dict) -> Path:
 def render_log(e: dict) -> str:
     fm = ["---", "type: note", f"title: {json.dumps(e['title'], ensure_ascii=False)}", f"kind: {e['kind']}", f"topic: {e['topic']}",
           f"date: {e['date']}"]
+    if e.get("due"):
+        fm += [f"due: {json.dumps(e['due'])}", f"task: {json.dumps(e['task'], ensure_ascii=False)}"]
     if e.get("milestone"):
         fm.append("milestone: true")
     fm.append(f"source: {e['source'] or 'manual'}")
@@ -271,7 +282,8 @@ def cmd_add(a, root: Path) -> int:
          "milestone": bool(getattr(a, "milestone", False)),
          "source": a.source or detect_source(), "model": getattr(a, "model", None) or "", "host": host(),
          "session": a.session or "", "context": a.context, "result": a.result,
-         "evidence": a.evidence or "", "next": a.next or ""}
+         "evidence": a.evidence or "", "next": a.next or "", "due": getattr(a, "due", None) or "",
+         "task": getattr(a, "task", None) or ""}
     try:
         e = validate(e)
     except Invalid as ex:
@@ -362,6 +374,8 @@ def cmd_consolidate(a, root: Path) -> int:
     seen = existing_ids(root)
     wrote = dup = 0
     invalid = []
+    todo, waiting = todo_module(), lockdir / "brain-todo-waiting.json"
+    dated = todo.load_waiting(waiting)
     for p in pending_files(root):
         try:
             e = parse_entry(p.read_text(encoding="utf-8"))
@@ -382,6 +396,8 @@ def cmd_consolidate(a, root: Path) -> int:
                 os.replace(tmp, target)
             seen.add(eid)
             wrote += 1
+            if e["due"]:
+                dated.append({"id": eid, "due": e["due"], "task": e["task"], "topic": e["topic"]})
             status = f"-> {log_path(e)}"
         if not a.dry_run:
             dest = root / "inbox" / "_done" / e["date"][:7]
@@ -391,17 +407,33 @@ def cmd_consolidate(a, root: Path) -> int:
     print(f"consolidated {wrote} · duplicates {dup} · invalid left in inbox {len(invalid)}")
     for name, why in invalid:
         print(f"  INVALID {name}: {why}")
-    if a.dry_run or not (a.commit or a.push) or (wrote + dup == 0):
+    if a.dry_run:
         return 0
+    if not (a.commit or a.push):
+        for line in todo.write(root, dated):
+            print(f"  todo: {line}")
+        todo.save_waiting(waiting, [])
+        return 0
+    todo.save_waiting(waiting, dated)  # until they are on the list, so a failed push loses none
     ident = git_identity_args(root, "brain-consolidator")
-    git(root, "add", "-A", "inbox", "distillations")
-    if git(root, "diff", "--cached", "--quiet", check=False).returncode != 0:
-        git(root, *ident, "commit", "-q", "-m", f"consolidate: {wrote} entries ({dup} duplicates)")
-        print("committed")
-    if a.push:
-        ok = publish(root, a.remote)
-        print("pushed" if ok else "WARN: push failed (will retry on the next run)")
-        return 0 if ok else 1
+    if wrote + dup:
+        git(root, "add", "-A", "inbox", "distillations")
+        if git(root, "diff", "--cached", "--quiet", check=False).returncode != 0:
+            git(root, *ident, "commit", "-q", "-m", f"consolidate: {wrote} entries ({dup} duplicates)")
+            print("committed")
+        if a.push:
+            ok = publish(root, a.remote)
+            print("pushed" if ok else "WARN: push failed (will retry on the next run)")
+            if not ok:
+                return 1
+    if dated:
+        ok, lines = todo.ship(root, dated, git, ident, push=a.push, remote=a.remote)
+        for line in lines:
+            print(f"  todo: {line}")
+        if not ok:
+            print("WARN: dated todos not added yet (will retry on the next run)")
+            return 1
+        todo.save_waiting(waiting, [])
     return 0
 
 
@@ -997,6 +1029,12 @@ def decisions_module():
     return brain_decisions
 
 
+def todo_module():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import brain_todo
+    return brain_todo
+
+
 def cmd_decisions(a, root: Path) -> int:
     return decisions_module().cmd_decisions(a, root, load_redactor(root))
 
@@ -1022,6 +1060,8 @@ def main(argv=None) -> int:
     p.add_argument("--source", help="harness name (default: detected)")
     p.add_argument("--model", help="responder model name, if known")
     p.add_argument("--session", help="session id prefix, if known")
+    p.add_argument("--due", help="YYYY-MM-DD or 'YYYY-MM-DD HH:MM': also put it on the todo list under Dated")
+    p.add_argument("--task", help="the line for the todo list, without the date (default: the title)")
     p.add_argument("--milestone", action="store_true", help="mark as a Tier-1 timeline milestone")
 
     sub.add_parser("inbox", parents=[common], help="list pending, invalid and consolidated entries")

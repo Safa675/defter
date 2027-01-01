@@ -3,7 +3,8 @@
 
 Reads the redacted conversation archive (~/brain/archive), asks a headless `agy -p` (no tools,
 no session kept) whether a conversation holds anything durable, and writes the answer with `brain add`.
-Nothing is written to curated notes: entries land in inbox/, are shipped by brain-sync and filed by the nightly run.
+Nothing is written to curated notes: entries land in inbox/, are shipped by brain-sync and filed by the hourly run,
+which also puts dated ones (exams, appointments, deadlines) on the todo list (tools/brain/brain_todo.py).
 
 Safety  the model gets no tools, so a prompt injection in a transcript can at worst yield a bad inbox entry;
         entries are validated, capped, tagged `auto-distill` in evidence, and clinical/patient topics are refused.
@@ -33,6 +34,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "brain"))
+import brain_todo  # noqa: E402
+
 ARCHIVE = Path(os.environ.get("BRAIN_ARCHIVE", "~/brain/archive")).expanduser()
 REPO = Path(os.environ.get("BRAIN_REPO", "~/brain/repo")).expanduser()
 STATE_DIR = Path(os.environ.get("BRAIN_DISTILL_STATE", "~/brain/state/distill")).expanduser()
@@ -43,6 +47,8 @@ MAX_BYTES = 60_000     # transcript bytes per model call. Not a throughput cap: 
                        # Linux refuses a single argument of 128 KiB or more (E2BIG). A run reads long sessions chunk by chunk.
 MIN_BYTES = 600        # shorter tails are skipped without a model call
 MAX_PER_FILE = 4       # entries per model call
+MAX_DATES = 15         # dated todos per model call; an exam timetable alone holds seven
+MAX_DAYS_AHEAD = 550
 PROMPT_TITLES = 150    # "already recorded" titles sent with each call; keeps the prompt well under 128 KiB
 RUN_BUDGET_S = 40 * 60 # start no new chunk after this; systemd stops the run at 60 min and one call may take 15
 HISTORY_MAX_FILES = 6  # --history-since default per invocation (resumable)
@@ -66,7 +72,7 @@ health, fitness, dating, family, money, home. Skip only throwaway chatter, not t
 - preference: how Safa wants to work, stated by Safa himself.
 - lesson: a mistake and the rule learned from it.
 - event: a dated milestone (submission, meeting outcome, release, deadline).
-- todo: a commitment with an owner or date that was still open when the conversation ended.
+- todo: a commitment without a calendar date that was still open when the conversation ended. Dated ones go in "dates".
 
 DO NOT RECORD:
 - speculation, brainstorming, assistant opinions, unverified claims, anything retracted later in the same conversation
@@ -76,14 +82,28 @@ DO NOT RECORD:
 - trivia, small talk, one-off questions with no lasting consequence, routine debugging.
 Most conversations deserve ZERO entries. An empty list is the normal, correct answer. Return at most %(cap)d entries.
 
+DATES go on Safa's todo list by themselves. List every one the conversation shows, on or after TODAY (%(today)s), that
+Safa has to attend, do, pay or submit: exams, appointments, meetings, calls, deadlines, bills. One item per exam or
+appointment; the entries cap does not apply, and a date belongs here even if an entry mentions it.
+- Only what is booked, assigned, due, or what Safa himself said he will do on that day. Not: dates the assistant merely
+  suggested, options being weighed, events he only read about, things done, cancelled or already paid in the conversation.
+  If it was moved, only the new day.
+- due: "YYYY-MM-DD HH:MM" (Istanbul time, start time), or "YYYY-MM-DD" when no time was given. Work out "tomorrow" or
+  "next Friday" from the SESSION DATE. Never guess a day or a time; leave the item out if the day is unclear.
+- task: the todo line in Turkish, short, without the day and start time, with the place and the amount if known:
+  "Final: MATH 101, B 204" or "Elektrik faturasını öde (450 TL)".
+- Leave out what is already on his list, also when worded differently:
+%(listed)s
+
 Answer with ONLY this JSON object, no prose, no code fence:
 {"entries":[{"kind":"decision|fact|preference|event|lesson|todo","topic":"slug","title":"3-120 chars, specific, searchable",
 "context":"1-2 sentences: what was going on","result":"the decision/fact itself, self-contained, no pronouns without referent",
-"evidence":"what in the conversation verifies it","next":"next action or empty string","date":"YYYY-MM-DD"}]}
+"evidence":"what in the conversation verifies it","next":"next action or empty string","date":"YYYY-MM-DD"}],
+"dates":[{"due":"YYYY-MM-DD HH:MM or YYYY-MM-DD","topic":"slug; bilun for company matters","title":"3-120 chars, English, specific",
+"task":"Turkish todo line","evidence":"the words that show the date"}]}
 date: the calendar day the thing happened or was decided. Default to the SESSION DATE given above the transcript. Use an
 earlier day only when the conversation itself states it ("on Nov 3", "last Friday", "yesterday": work it out from the
-SESSION DATE). Never a day after the SESSION DATE, and never a guess: when unsure, use the SESSION DATE. A todo's
-deadline goes in "next", not here.
+SESSION DATE). Never a day after the SESSION DATE, and never a guess: when unsure, use the SESSION DATE.
 Write in English; keep Turkish terms (SGK, SUT, MEDULA, names) as they are. Topic: reuse one of [%(topics)s] when it fits.
 %(history)s
 Already recorded recently (do not repeat or rephrase these):
@@ -133,10 +153,16 @@ def archive_files():
     return sorted(p for p in root.glob("*/*/*/*.md") if p.is_file())
 
 
+def filed():
+    """Every filed entry, newest first. Entries moved from notes/log/ to distillations/ on the three-tier layout."""
+    found = [p for base in ("distillations", "notes/log") for p in (REPO / base).rglob("*.md")]
+    return sorted(found, key=lambda p: p.name, reverse=True)
+
+
 def recent_context():
     """(topics, titles) of what is already filed or pending, so the model does not repeat it."""
     titles, topics = [], {}
-    files = sorted((REPO / "notes" / "log").rglob("*.md"), reverse=True)[:120] + sorted((REPO / "inbox").glob("*.md"))
+    files = filed()[:120] + sorted((REPO / "inbox").glob("*.md"))
     for p in files:
         try:
             fm = front(p.read_text(encoding="utf-8", errors="replace"))
@@ -147,7 +173,21 @@ def recent_context():
         if fm.get("topic") and fm["topic"] not in BLOCKED_TOPICS:
             topics[fm["topic"]] = topics.get(fm["topic"], 0) + 1
     top = [t for t, _ in sorted(topics.items(), key=lambda kv: -kv[1])[:25]]
-    return top, titles[:80]
+    return top, titles[:PROMPT_TITLES]
+
+
+def known_dates(today):
+    """(day, time, text) of what is on the todo list, was offered to it before, or waits in the inbox, from today on."""
+    try:
+        text = (REPO / brain_todo.TODO).read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    found = brain_todo.listed(text) + brain_todo.offered(REPO) + brain_todo.offered(REPO, folder="inbox")
+    return sorted({d for d in found if d[0] >= today})
+
+
+def dates_prompt(known):
+    return "\n".join(f"  - {day} {time} {text.strip(' :')}".replace("  ", " ") for day, time, text in known) or "  (empty)"
 
 
 def agy_bin():
@@ -228,6 +268,40 @@ def parse_entries(text):
     return es
 
 
+def parse_dates(text):
+    """The "dates" of the same answer. Older or sloppy answers without them are not an error."""
+    try:
+        ds = json.loads(text[text.find("{"):text.rfind("}") + 1]).get("dates")
+    except (ValueError, AttributeError):
+        return []
+    return ds if isinstance(ds, list) else []
+
+
+def validate_date(d, session_day, today):
+    """Return (clean_entry, None) or (None, reason): a dated todo as an inbox entry with `due` and `task`."""
+    if not isinstance(d, dict):
+        return None, "not an object"
+    s = lambda k, n: " ".join(d[k].split())[:n] if isinstance(d.get(k), str) else ""
+    topic, task = s("topic", 60).lower(), s("task", 300)
+    try:
+        day, time = brain_todo.parse_due(d.get("due"))
+    except ValueError:
+        return None, f"due {d.get('due')!r}"
+    if day < today:
+        return None, f"past day {day}"
+    if (dt.date.fromisoformat(day) - dt.date.fromisoformat(today)).days > MAX_DAYS_AHEAD:
+        return None, f"too far ahead {day}"
+    if not SLUG.match(topic) or topic in BLOCKED_TOPICS:
+        return None, f"topic {topic!r}"
+    if len(task) < 3:
+        return None, "no task"
+    title = s("title", 120)
+    due = f"{day} {time}".strip()
+    return {"kind": "todo", "topic": topic, "title": title if len(title) >= 3 else task[:120],
+            "context": f"Dated item from a conversation of {session_day}.", "result": f"{due}: {task}",
+            "evidence": s("evidence", 400), "next": f"{due}: {task}", "date": session_day, "due": due, "task": task}, None
+
+
 def local_day(stamp):
     """Local calendar day (YYYY-MM-DD) of an archive timestamp such as 2026-10-24T12:42:24.101000+00:00; '' if unparsable."""
     try:
@@ -300,6 +374,8 @@ def brain_add(e, rel, sid8, date=None, tag="auto-distill", model=""):
             "--source", "brain-distill"]
     if date:
         cmd += ["--date", date]
+    if e.get("due"):
+        cmd += ["--due", e["due"], "--task", e["task"]]
     if model:
         cmd += ["--model", model]
     if e["next"]:
@@ -312,14 +388,14 @@ def brain_add(e, rel, sid8, date=None, tag="auto-distill", model=""):
 
 HISTORY_NOTE = """HISTORY MODE: this conversation took place on %(date)s, weeks before today. Write each entry as true
 "as of %(date)s" (put the date in the context). Record only what still matters now or marks a real milestone.
-Never write todos: they are stale. If a later conversation probably superseded something, skip it.
+Never write todos or dates: they are stale. If a later conversation probably superseded something, skip it.
 """
 DUP_RATIO = 0.85
 
 
 def all_titles():
     """Every filed or pending title, newest first: the dedup set for history mode."""
-    files = sorted((REPO / "notes" / "log").rglob("*.md"), reverse=True) + sorted((REPO / "inbox").rglob("*.md"), reverse=True)
+    files = filed() + sorted((REPO / "inbox").rglob("*.md"), reverse=True)
     out = []
     for p in files:
         try:
@@ -395,7 +471,7 @@ def run_history(a):
             body = (f"SESSION DATE: {date}\ntitle: {fm.get('title', '')}\nstarted: {fm.get('started', '')}\n\n" if off == 0
                     else f"SESSION DATE: {date}\n(continuation of an earlier part)\n\n") + text
             prompt = PROMPT % {"marker": MARKER, "cap": MAX_PER_FILE, "topics": ", ".join(topics) or "bilun, ilay, safa",
-                               "history": HISTORY_NOTE % {"date": date},
+                               "history": HISTORY_NOTE % {"date": date}, "today": date, "listed": "  (empty)",
                                "titles": "\n".join("- " + t for t in known[:400]) or "(none)", "rel": rel, "body": body}
             try:
                 entries = parse_entries(ask_model(prompt))
@@ -496,6 +572,8 @@ def main():
         log(f"skipped: {why}")
         return 0
     topics, titles = recent_context()
+    today = dt.date.today().isoformat()
+    known = known_dates(today)
     written, failures, read, chunks = [], 0, 0, 0
     t0 = time.monotonic()
     in_budget = lambda: time.monotonic() - t0 < RUN_BUDGET_S
@@ -530,23 +608,32 @@ def main():
             session_day = chunk_day(fm, off)
             body = (f"SESSION DATE: {session_day}\ntitle: {fm.get('title', '')}\nstarted: {fm.get('started', '')}\n\n" if off == 0
                     else f"SESSION DATE: {session_day}\n(continuation of an earlier part)\n\n") + tail.decode("utf-8", "replace")
-            prompt = PROMPT % {"marker": MARKER, "cap": MAX_PER_FILE, "history": "", "topics": ", ".join(topics) or "bilun, ilay, safa",
+            prompt = PROMPT % {"marker": MARKER, "cap": MAX_PER_FILE, "history": "", "today": today,
+                               "listed": dates_prompt(known), "topics": ", ".join(topics) or "bilun, ilay, safa",
                                "titles": "\n".join("- " + t for t in titles[:PROMPT_TITLES]) or "(none)", "rel": rel,
                                "body": body}
             try:
-                entries = parse_entries(ask_model(prompt))
+                answer = ask_model(prompt)
+                entries, dates = parse_entries(answer), parse_dates(answer)
                 failures = 0
             except Exception as ex:
                 failures += 1
                 log(f"! {rel} @{off}: {ex}")
                 break
             parts += 1
-            proposed += len(entries)
-            for e in entries[:MAX_PER_FILE]:
-                ce, why = validate(e, session_day=session_day)
+            proposed += len(entries) + len(dates)
+            checked = [(e, *validate(e, session_day=session_day)) for e in entries[:MAX_PER_FILE]]
+            checked += [(e, *validate_date(e, session_day, today)) for e in dates[:MAX_DATES]]
+            for e, ce, why in checked:
                 if ce is None:
                     log(f"  rejected ({why}): {str(e)[:100]}")
                     continue
+                if ce.get("due"):
+                    item = (*brain_todo.parse_due(ce["due"]), ce["task"])
+                    if any(brain_todo.same(item, k) for k in known):
+                        log(f"  rejected (already on the list): {ce['due']} {ce['task'][:80]}")
+                        continue
+                    known.append(item)
                 if a.dry_run:
                     print(json.dumps(ce, ensure_ascii=False, indent=1))
                     kept += 1
